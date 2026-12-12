@@ -39,7 +39,12 @@ import { traced } from './helpers.js'
  *      page lays out or works out its styles from within a script (a Chromium trace's Layout or
  *      UpdateLayoutTree inside a script's run), or its maps are laid again (any x, y, width or
  *      height written to its filter), or at the start of any frame its glass is not under it as
- *      it was drawn in the frame before (the plate's box less the element's, as at the first).
+ *      it was drawn in the frame before (the plate's box less the element's, as at the first);
+ *  10. a transformed page leaves the glass behind: over a flat grey, once an element in flow or
+ *      an absolutely placed one is glass, an ancestor mirrored (scaleX(−1)) or the element scaled
+ *      itself (1.5), and the glass measured again twice without the element moving (its class
+ *      set), the rim is not drawn (15 levels below its face) at both its sides, or along the line
+ *      through its middle the page beyond it is not the bare grey (within 1).
  * Every number read is written as the test's output (minify.json).
  */
 const evidence: Record<string, unknown> = {}
@@ -381,3 +386,74 @@ test('9. dragged, it neither forces a layout nor lays its maps again each frame'
       expect(Math.abs(value - offsets[0]![k]!)).toBeLessThanOrEqual(0.02),
     )
 })
+
+for (const flow of ['in flow', 'absolutely placed'] as const)
+  for (const transform of ['a mirrored ancestor', 'scaled itself'] as const)
+    test(`10. under ${transform}, its glass stays on it (${flow})`, async ({ page }) => {
+      const grey = 100
+      await open(page, { w: 142, h: 44, r: 22, backdrop: 'flat', grey })
+      // Its box as drawn once transformed and measured again twice, and the plate's less it.
+      const drawn = await page.evaluate(
+        async ([flow, transform]) => {
+          const { attachGlass } = (
+            window as unknown as { meniscus: typeof import('../src/index.js') }
+          ).meniscus
+          const frames = async (n: number) => {
+            for (let k = 0; k < n; k++) await new Promise(requestAnimationFrame)
+          }
+          const host = document.createElement('div'),
+            spacer = document.createElement('div'),
+            element = document.createElement('div')
+          host.style.cssText = 'position:absolute;left:400px;top:300px;width:300px;height:200px'
+          spacer.style.height = '20px'
+          element.style.cssText =
+            flow === 'in flow'
+              ? 'position:relative;width:142px;height:44px;border-radius:22px'
+              : 'position:absolute;right:20px;top:40px;width:142px;height:44px;border-radius:22px'
+          host.append(spacer, element)
+          document.body.append(host)
+          attachGlass(element, { material: 'ios.lens' })
+          while (element.dataset.refracting !== 'true') await frames(1)
+          await frames(3)
+          if (transform === 'a mirrored ancestor') host.style.transform = 'scaleX(-1)'
+          else element.style.scale = '1.5'
+          await frames(3)
+          for (const name of ['marked', 'marked again']) {
+            element.className = name
+            await frames(3)
+          }
+          const box = element.getBoundingClientRect(),
+            plate = host.querySelector('[data-glass-plate]')!.getBoundingClientRect()
+          return {
+            left: box.left,
+            right: box.right,
+            y: box.top + box.height / 2,
+            plate: [plate.left - box.left, plate.top - box.top, plate.right - box.right],
+          }
+        },
+        [flow, transform] as const,
+      )
+      await page.waitForTimeout(100)
+      const at = await pixels(page, { x: 0, y: 200, width: 1100, height: 400 }),
+        // The darkest of its outer 3pt (scaled, its rim is wider), less its face 30pt in.
+        rim = (edge: number, inward: number) =>
+          Math.min(
+            ...[0.25, 0.75, 1.25, 1.75, 2.25, 2.75].map((d) => at(edge + inward * d, drawn.y)),
+          ) - at(edge + inward * 30, drawn.y),
+        rims = [rim(drawn.left, 1), rim(drawn.right, -1)],
+        beyond: number[] = []
+      // Clear of the face's reach past its box (the plate's margin, ios.lens's pad).
+      for (let x = 0.25; x < 1100; x += 0.5)
+        if (x < drawn.left - 10 || x > drawn.right + 10) beyond.push(at(x, drawn.y) - grey)
+      const worst = beyond.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0)
+      evidence[`transformed/${transform}/${flow}`] = { drawn, rims, worst }
+      expect(
+        rims[0],
+        `the rim at its left (plate less its box ${drawn.plate})`,
+      ).toBeLessThanOrEqual(-15)
+      expect(
+        rims[1],
+        `the rim at its right (plate less its box ${drawn.plate})`,
+      ).toBeLessThanOrEqual(-15)
+      expect(Math.abs(worst), 'the page beyond it').toBeLessThanOrEqual(1)
+    })
