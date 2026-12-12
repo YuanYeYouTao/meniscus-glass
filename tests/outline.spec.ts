@@ -377,7 +377,7 @@ async function fixture(page: Page, theme: 'light' | 'dark' = 'light') {
     document.documentElement.dataset.motion = 'reduced'
   })
 }
-type Change = { outside?: false; corner?: false; radius?: string }
+type Change = { outside?: false; corner?: false; radius?: string; style?: string }
 async function glassAt(
   page: Page,
   id: string,
@@ -395,7 +395,7 @@ async function glassAt(
       if (change.corner === false) delete material.corner
       element.id = id
       element.dataset.glass = ''
-      element.style.cssText = `position:fixed;z-index:1001;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;border-radius:${change.radius ?? `${Math.min(box.width, box.height) / 2}px`};backdrop-filter:var(--glass-regular)`
+      element.style.cssText = `position:fixed;z-index:1001;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;border-radius:${change.radius ?? `${Math.min(box.width, box.height) / 2}px`};backdrop-filter:var(--glass-regular);${change.style ?? ''}`
       document.body.append(element)
       ;(window as unknown as Record<string, unknown>)[id] = attachGlass(element, { material })
     },
@@ -786,30 +786,82 @@ test('5. a capsule made longer or shorter takes the outline of its new size', as
   evidence.resized = read
 })
 
-test('6. disposing an iOS capsule leaves the element and the page as they were', async ({
+// Each property the element's own style holds, with its priority.
+const ownStyle = (page: Page, id: string) =>
+  page.evaluate((id) => {
+    const style = document.getElementById(id)!.style
+    return Object.fromEntries(
+      [...style].map((name) => [
+        name,
+        [style.getPropertyValue(name), style.getPropertyPriority(name)],
+      ]),
+    )
+  }, id)
+
+test('6. leaving its outline, an iOS capsule gives the element back its own style', async ({
   page,
 }) => {
+  // Its own shape and layer, one of them important: given back as they were when it is disposed,
+  // when transparency is turned off, and when it is made a circle; and disposed, nothing of the
+  // glass is left on it or in the page.
   await fixture(page)
-  const before = await page.evaluate(() => document.querySelectorAll('filter').length)
-  await glassAt(page, 'gone', { x: 40, y: 60, width: 300, height: 80 })
-  const after = await page.evaluate(() => {
-    const element = document.getElementById('gone')!,
-      shaped = getComputedStyle(element).getPropertyValue('border-shape'),
-      own = element.getAttribute('style')
-    ;(window as unknown as Record<string, { dispose(): void }>).gone!.dispose()
-    return {
-      shaped,
-      own,
-      style: element.getAttribute('style'),
-      shape: getComputedStyle(element).getPropertyValue('border-shape'),
-      filters: document.querySelectorAll('filter').length,
-    }
-  })
-  evidence.disposed = { before, ...after }
-  expect(after.shaped).toMatch(/^path\(/)
-  expect(after.style).toBe(
-    'position: fixed; z-index: 1001; left: 40px; top: 60px; width: 300px; height: 80px; border-radius: 40px; backdrop-filter: var(--glass-regular);',
+  const filters = () => page.evaluate(() => document.querySelectorAll('filter').length),
+    before = await filters(),
+    style = 'border-shape: circle(40%); will-change: opacity !important',
+    box = { x: 40, y: 60, width: 300, height: 80 },
+    owns = ['border-shape', 'will-change'],
+    read: Record<string, unknown> = {}
+  const own = async (id: string) => {
+    const all = await ownStyle(page, id)
+    return Object.fromEntries(owns.map((name) => [name, all[name]]))
+  }
+  for (const [k, id] of ['disposed', 'opaque', 'circle'].entries()) {
+    await glassAt(page, id, { ...box, y: 60 + 100 * k }, { style })
+    read[id] = { shaped: await own(id) }
+  }
+  const unattached = await page.evaluate((style) => {
+    const element = document.createElement('div')
+    element.style.cssText = style
+    return Object.fromEntries(
+      [...element.style].map((name) => [
+        name,
+        [element.style.getPropertyValue(name), element.style.getPropertyPriority(name)],
+      ]),
+    )
+  }, style)
+  const all = await ownStyle(page, 'disposed')
+  await page.evaluate(() =>
+    (window as unknown as Record<string, { dispose(): void }>).disposed!.dispose(),
   )
-  expect(after.shape).toBe('none')
-  expect(after.filters).toBe(before)
+  read.disposed = { ...(read.disposed as object), left: await own('disposed') }
+  const allAfter = await ownStyle(page, 'disposed')
+  await page.evaluate(() => (document.documentElement.dataset.opaque = 'true'))
+  await expect(page.locator('#opaque')).not.toHaveAttribute('data-refracting', 'true')
+  read.opaque = { ...(read.opaque as object), left: await own('opaque') }
+  await page.evaluate(() => delete document.documentElement.dataset.opaque)
+  await page.evaluate(() => (document.getElementById('circle')!.style.width = '80px'))
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.getElementById('circle')!.style.getPropertyValue('border-shape'),
+      ),
+    )
+    .not.toMatch(/^path\(/)
+  read.circle = { ...(read.circle as object), left: await own('circle') }
+  evidence.left = { before, read, unattached, all, allAfter }
+  for (const id of ['disposed', 'opaque', 'circle']) {
+    const { shaped, left } = read[id] as Record<string, Record<string, string[]>>
+    expect(shaped!['border-shape']![0]).toMatch(/^path\(/)
+    expect(shaped!['will-change']![0]).toMatch(/\btransform\b/)
+    expect(left).toEqual({
+      'border-shape': unattached['border-shape'],
+      'will-change': unattached['will-change'],
+    })
+  }
+  // Disposed, each property of its own as it was before the glass, and nothing else.
+  const own0 = Object.fromEntries(
+    Object.entries(all).filter(([name]) => !name.startsWith('--') && !owns.includes(name)),
+  )
+  expect(allAfter).toEqual({ ...own0, ...unattached })
+  expect(await filters()).toBe(before + 2)
 })
