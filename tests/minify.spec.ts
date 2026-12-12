@@ -1,27 +1,29 @@
 import { expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
+import { materials } from '../src/materials.js'
 import { traced } from './helpers.js'
 
 /*
- * A held lens (`ios.lens`) shows what lies beneath it at 0.81 the size, about its middle, as the
- * dragged selection lens of iOS 26 was measured (a 32pt track under a 44pt capsule appears 26pt tall
- * and centred). Minified, its face reaches past its own box, which a backdrop filter alone does not
- * see. Failure cases, written before the engine:
+ * A held lens (`ios.lens`) shows what lies beneath it a little smaller (0.963 about its middle) and
+ * pushed outward by its depth (ios.ts, segmentBend), as the dragged selection lens of iOS 26 was
+ * measured (a 32pt track under a 44pt capsule appears 26pt tall and centred). Its face reaches
+ * past its own box, which a backdrop filter alone does not see. Failure cases, written before the
+ * engine:
  *   1. the face mirrors: over a ramp rising rightward under a 142 × 44 capsule, along its middle
- *      from the centre to the rim, what a pixel shows does not lie at c + (p − c)/0.81 (c the
- *      centre), within the band less D(d) = 2(W − d)/0.81 with W = 0.19·r, within 1.2 pt; past
- *      0.81 of the half width the face shows the box's inside mirrored instead of what lies beyond;
+ *      from the centre to the rim, what a pixel shows does not lie at c + (p − c)/0.963 − D(d)
+ *      (c the centre, D the bend at its depth, outward), within 1.2 pt; near its edge the face
+ *      shows the box's inside instead of what lies beyond;
  *   2. the track is not minified: a 32pt band under a 44pt capsule does not appear 26 ± 1 pt tall
  *      and centred within 0.5 pt;
  *   3. the host's look moves: with a veil of its own (white at 0.5) and a shadow, the face over a
- *      flat grey is not the veil laid over the glass (0.5·255 + 0.5·(grey − 2.5), within 2.5
+ *      flat grey is not the veil laid over the glass (0.5·255 + 0.5·grey, within 2.5
  *      levels), or the shadow below it or the page 3pt outside it differs by more than 1 level from
  *      the same element without glass;
  *   4. layout moves: the element's box is not where it was before it became glass;
  *   5. a stretched lens breaks: a dynamic lens made at 100pt wide and stretched to 142pt does not
- *      keep showing what lies beyond its box (what it shows along its middle turns back before the
- *      band), or its rim is not on its new edge (over a flat grey, the outermost pixel down its
- *      side not 60 levels below the face: the dark line there keeps a quarter of it), or anything
+ *      keep showing what lies beyond its box (what it shows along its middle turns back), or its
+ *      rim is not on its new edge (over a flat grey, the outermost pixel down its side not 15
+ *      levels of green below the face: the fringe there is short of blue and green), or anything
  *      is drawn outside it;
  *   6. disposing leaves something behind: the page does not hold the same elements as before, or
  *      the element's own style is not what it was;
@@ -29,7 +31,7 @@ import { traced } from './helpers.js'
  *   8. a layout shift leaves the glass behind: over a flat grey, once an element in flow is moved
  *      70pt down by the box before it growing, or an absolutely placed one 100pt across by its
  *      containing block widening (it keeps to the right), the rim on its right side is not drawn
- *      (60 levels below its face) where it now is, or the page at its left side's middle where it
+ *      (15 levels below its face) where it now is, or the page at its left side's middle where it
  *      was is not the bare grey (within 1);
  *   9. a held lens dragged makes work each frame: over 30 frames, each moving a pressed dynamic
  *      lens 3pt across (its transform) and setting its pressure, as a thumb's spring does, the
@@ -47,12 +49,19 @@ test.use({ deviceScaleFactor: 2 })
 
 const x0 = 100,
   y0 = 100,
-  m = 0.81
-// ios.lens: no blur, its tone Y − 2.5, its band a fifth of the radius less 0.81's share, at least
-// 3pt, bending D = 2(W − d)/0.81.
-const tone = (level: number) => level - 2.5
-const band = (r: number) => Math.max(3, 0.19 * r)
-const bend = (d: number, r: number) => (d < band(r) ? (2 * (band(r) - d)) / m : 0)
+  m = 0.963
+// ios.lens: no blur, no tone of its own, bending outward by depth (ios.ts, segmentBend).
+const tone = (level: number) => level
+const profile = materials['ios.lens'].bend.profile
+const points = profile.law === 'points' ? profile.points : []
+const bend = (d: number) => {
+  const k = points.findIndex(([depth]) => depth >= d)
+  if (k < 0) return 0
+  if (k === 0) return points[0]![1]
+  const [d0, v0] = points[k - 1]!,
+    [d1, v1] = points[k]!
+  return v0 + ((v1 - v0) * (d - d0)) / (d1 - d0)
+}
 
 async function open(page: Page, query: Record<string, string | number>, dynamic = false) {
   const search = new URLSearchParams(
@@ -100,18 +109,30 @@ async function pixels(page: Page, area = clip) {
 // each device pixel from the centre to the rim samples (pt from the left edge), and where it should.
 async function across(page: Page, w: number, h: number, base: number, slope: number) {
   const at = await pixels(page),
-    r = h / 2,
     centre = w / 2,
     read: [number, number, number][] = []
   for (let p = centre + 0.25; p < w; p += 0.5) {
     const d = w - p
     // Not where the rim and its dark line lie.
     if (d < 1.6) continue
-    const shown = (at(x0 + p, y0 + h / 2) + 2.5 - base) / slope
-    read.push([p, shown, centre + (p - centre) / m - bend(d, r)])
+    const shown = (at(x0 + p, y0 + h / 2) - base) / slope
+    read.push([p, shown, centre + (p - centre) / m - bend(d)])
   }
   return read
 }
+
+// The bend as iOS 27.2's held lens was read (scripts/native-ab, over fringes): the table itself,
+// which the cases below read their expectations from.
+test('0. the bend is the one measured', () => {
+  for (const [depth, pushed] of [
+    [2.5, -2.26],
+    [4.833, -3.39],
+    [8.167, -2.49],
+    [15.167, -1.22],
+    [22, 0],
+  ] as const)
+    expect(bend(depth), `${depth}pt in`).toBeCloseTo(pushed, 2)
+})
 
 test('1. the face shows what lies beyond the box, minified, up to the band', async ({ page }) => {
   const base = 20,
@@ -140,7 +161,7 @@ test('2. a 32pt track under a 44pt lens appears 26pt tall and centred', async ({
   evidence.track = { crossings, levels }
   expect(crossings).toHaveLength(2)
   const [top, bottom] = crossings as [number, number]
-  expect(Math.abs(bottom - top - 32 * m), 'height').toBeLessThanOrEqual(1)
+  expect(Math.abs(bottom - top - 26), 'height').toBeLessThanOrEqual(1)
   expect(Math.abs((top + bottom) / 2 - 22), 'centre').toBeLessThanOrEqual(0.5)
 })
 
@@ -199,9 +220,8 @@ test('5. made at 100pt and stretched to 142pt, it still shows what lies beyond',
   await page.waitForTimeout(200)
   const read = await across(page, 142, 44, base, slope),
     at = await pixels(page)
-  // Up to the band (stretched with the rest), each pixel shows what lies further out than the one
-  // before it.
-  const face = read.filter(([p]) => 142 - p > (band(22) * 142) / 100)
+  // Each pixel shows what lies further out than the one before it.
+  const face = read
   const turns = face.filter(([, shown], k) => k > 0 && shown < face[k - 1]![1] - 1)
   const outside = at(x0 + 142 + 3, y0 + 22) - (base + slope * (142 + 3))
   // The rim, over a flat grey (the ramp's bright end would clip it at white).
@@ -214,8 +234,8 @@ test('5. made at 100pt and stretched to 142pt, it still shows what lies beyond',
     rim = flat(x0 + 142 - 0.25, y0 + 22) - flat(x0 + 142 - 6, y0 + 22)
   evidence.stretched = { read, rim, outside }
   expect(turns, 'what the face shows turns back').toEqual([])
-  expect(face.at(-1)![1], 'reaches past the box').toBeGreaterThan(142 + 2)
-  expect(rim, 'the rim on the new edge').toBeLessThanOrEqual(-60)
+  expect(face.at(-1)![1], 'reaches past the box').toBeGreaterThan(142)
+  expect(rim, 'the rim on the new edge').toBeLessThanOrEqual(-15)
   expect(Math.abs(outside), 'nothing outside').toBeLessThanOrEqual(1)
 })
 
@@ -292,7 +312,7 @@ for (const flow of ['in flow', 'absolutely placed'] as const)
     const rim = at(after.right - 0.25, after.y) - at(after.right - 30, after.y),
       left = at(before.left + 0.25, before.y)
     evidence[`shift/${flow}`] = { moved, rim, left }
-    expect(rim, 'the rim where it is').toBeLessThanOrEqual(-60)
+    expect(rim, 'the rim where it is').toBeLessThanOrEqual(-15)
     expect(Math.abs(left - grey), 'nothing where it was').toBeLessThanOrEqual(1)
   })
 

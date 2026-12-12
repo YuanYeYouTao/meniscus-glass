@@ -26,7 +26,12 @@ export type Profile =
   | { law: 'power'; amplitude: number; width: number; power: number }
   | { law: 'corner'; share: number; least: number; pull: number; power: number }
   | { law: 'middle'; share: number; decay: number; width: number; most: number }
-  | { law: 'points'; points: Points }
+  /**
+   * D by depth, between points. With `middle`, on glass whose middle lies short of the last point
+   * the bend past that depth falls away to nothing at the middle instead (as it does at the last
+   * point on glass that deep), so that nothing jumps where the normal turns over.
+   */
+  | { law: 'points'; points: Points; middle?: number }
   | { law: 'sized'; points: Points; full: number; narrow: number }
 
 /**
@@ -55,7 +60,18 @@ export function profile(law: Profile): {
 } {
   if (law.law === 'points')
     return {
-      bend: (d: number) => (law.points.length ? radial(law.points, Math.max(0, d)) : 0),
+      bend: (d: number, _radius: number, half: number) => {
+        if (!law.points.length) return 0
+        const depth = Math.max(0, d),
+          bent = radial(law.points, depth),
+          last = law.points.at(-1)![0],
+          // On glass too thin to hold the depth it is given, from half way to its middle instead.
+          from = law.middle === undefined ? undefined : Math.min(law.middle, half / 2)
+        if (from === undefined || half > last) return bent
+        if (depth >= half) return 0
+        if (depth <= from) return bent
+        return (bent * (half - depth) * (last - from)) / ((half - from) * (last - depth))
+      },
       reach: () => law.points.at(-1)?.[0] ?? 0,
       most: () => law.points.reduce((most, [, bend]) => Math.max(most, Math.abs(bend)), 0),
     }

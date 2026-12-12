@@ -123,6 +123,8 @@ interface Preset {
   r: number
   blur: number
   bends: boolean
+  /** How near its face must come to its tone (levels; 2.5 unless given). */
+  within?: number
   lens?: Law
   tone: { a: number; b: number; g?: number }
   rim?: {
@@ -241,7 +243,8 @@ const presets: Record<string, Preset> = {
   },
   'ios.lens': {
     ...{ w: 142, h: 44, r: 22, blur: 0, bends: true },
-    tone: { a: -2.5, b: 1 },
+    tone: { a: 0, b: 1 },
+    within: 1,
   },
   'ios.lockSheet': {
     ...{ w: 402, h: 300, r: 40, blur: 0, bends: true, lens: power(24.6, 31.3, 2.33) },
@@ -424,7 +427,7 @@ test.describe('tone', () => {
         read[grey] = face
         for (const channel of face)
           expect(Math.abs(channel - tone(preset, grey)), `${id} over ${grey}`).toBeLessThanOrEqual(
-            2.5,
+            preset.within ?? 2.5,
           )
       }
       evidence[`tone ${id}`] = read
@@ -594,19 +597,22 @@ test.describe('rim', () => {
     await open(page, 'ios.lens', { backdrop: 'flat', grey: 128 })
     const { at } = await pixels(page)
     const face = tone(preset, 128),
-      top = [0, 1, 6].map((row) => at(x0 + 40, y0 + (row + 0.5) / 3).rgb),
+      top = [0, 1, 9].map((row) => at(x0 + 40, y0 + (row + 0.5) / 3).rgb),
       side = at(x0 + preset.w - 0.5 / 3, y0 + preset.h / 2).rgb,
       above = at(x0 + 40, y0 - 0.5 / 3).rgb[1]!,
       beside = at(x0 + preset.w + 0.5 / 3, y0 + preset.h / 2).rgb[1]!
     evidence['rim lens'] = { top, side, above, beside }
-    // Its outermost pixel a fourteenth of the toned grey kept back and 8 / 29 / 41 added (read
-    // 124, 145, 157 over 125.5), the next brighter (+19 / +29 / +35), nothing 2pt in.
-    expect(top[0]![2]! - top[0]![0]!).toBeGreaterThanOrEqual(25)
-    for (const channel of top[1]!) expect(channel - face).toBeGreaterThanOrEqual(12)
-    for (const channel of top[2]!) expect(Math.abs(channel - face)).toBeLessThanOrEqual(2)
-    // Down its side the dark line runs on inside: its outermost pixel keeps a quarter of the face
-    // (read 35 over 31.4).
-    for (const channel of side) expect(Math.abs(channel - face / 4)).toBeLessThanOrEqual(4)
+    // Its outermost pixel a little under the face (read 118, 122, 124 over 127), the next lit in
+    // blue and cyan (136, 157, 169), nothing 3pt in.
+    for (const channel of top[0]!.slice(0, 2)) expect(face - channel).toBeGreaterThanOrEqual(2)
+    expect(top[1]![2]! - top[1]![0]!).toBeGreaterThanOrEqual(25)
+    for (const channel of top[1]!) expect(channel - face).toBeGreaterThanOrEqual(5)
+    for (const channel of top[2]!) expect(Math.abs(channel - face)).toBeLessThanOrEqual(3)
+    // Down its side no dark line inside it: its outermost pixel short of blue and of some green,
+    // its red kept (read 121, 96, 83 over 122).
+    expect(Math.abs(side[0]! - face)).toBeLessThanOrEqual(8)
+    expect(face - side[1]!).toBeGreaterThanOrEqual(15)
+    expect(face - side[2]!).toBeGreaterThanOrEqual(28)
     expect(above).toBeLessThanOrEqual(128 - 25)
     expect(beside).toBeLessThanOrEqual(128 - 25)
   })

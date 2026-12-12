@@ -22,6 +22,8 @@ import { open, pixel } from './helpers.js'
  *      point (a map scaled by the bend at the edge, which may be nothing, flattens the lens);
  *   6. a switch's thumb held does not carry its own role and material (`thumb.switch`,
  *      `ios.switch.lens`), or a segmented control's no longer carries `thumb`'s.
+ *   7. the shadow a held switch's lens casts is cut off at a line: beside the lens it comes on at
+ *      once, not by degrees down its side as the platform's does.
  */
 const box = async (locator: Locator) => (await locator.boundingBox())!
 const held = async (page: Page, thumb: Locator, at: { x: number; y: number }) => {
@@ -48,6 +50,35 @@ test('1. a held switch keeps its track’s colour, lifted', async ({ page }) => 
     face = await pixel(page, lens.x + 16, lens.y + lens.height / 2 + 5)
   await page.mouse.up()
   expect(near(face, [61, 209, 99], 4), `through the lens ${face}`).toBe(true)
+})
+
+// The shadow beside a held switch's lens comes on by degrees down its side, as the platform's
+// does (over grey 128, 3pt out: nothing above 0.3 of the way down, deepest 0.7 down); cut off at a
+// line it came on at once, a point taking it from nothing to its deepest.
+test('7. the shadow beside a held switch has no edge across it', async ({ page }) => {
+  await open(page, 'chosen', { platform: 'ios', theme: 'dark', extra: 'grey=128&on=true' })
+  await page.waitForTimeout(600)
+  const thumb = page
+      .getByRole('switch', { name: 'Switch', exact: true })
+      .locator('.meniscus-glass-toggle-thumb'),
+    rest = await box(thumb)
+  const lens = await held(page, thumb, { x: rest.x + rest.width - 6, y: rest.y + rest.height / 2 })
+  const dark: number[] = []
+  for (let y = 0; y <= lens.height + 8; y++) {
+    const [r, g, b] = await pixel(page, lens.x + lens.width + 3, lens.y + y)
+    dark.push(128 - (r! + g! + b!) / 3)
+  }
+  await page.mouse.up()
+  const deepest = Math.max(...dark),
+    steps = dark.slice(1).map((v, k) => Math.abs(v - dark[k]!))
+  expect(deepest, `beside the lens ${dark.map((v) => v.toFixed(0))}`).toBeGreaterThan(3)
+  expect(Math.max(...steps), `a point's step, of ${deepest.toFixed(1)}`).toBeLessThanOrEqual(
+    deepest * 0.4,
+  )
+  expect(
+    Math.max(...dark.slice(0, Math.round(lens.height * 0.25))),
+    'above a quarter down',
+  ).toBeLessThan(1)
 })
 
 test('2–4. a held slider’s face, and its track flaring into the lens’s end', async ({ page }) => {

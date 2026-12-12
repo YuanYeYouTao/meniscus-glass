@@ -210,11 +210,9 @@
   left: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: color-mix(
-    in srgb,
-    var(--seg-chip) calc(100% - var(--glass-pressure, 0) * 100%),
-    transparent
-  );
+  background:
+    var(--lens-foot),
+    color-mix(in srgb, var(--seg-chip) calc(100% - var(--glass-pressure, 0) * 100%), transparent);
   box-shadow:
     var(--glass-outside, 0 0 #0000),
     0 calc(var(--glass-pressure, 0) * 10.5px) calc(var(--glass-pressure, 0) * 4.9px)
@@ -275,9 +273,12 @@
 /* What a held thumb's lens casts (react/controls.tsx lays it under the thumb at the thumb's size,
    as strong as the press): light passes through the clear lens and its rim casts the shadow, a
    ring round its shape dropped 6pt, a little narrower (0.965), soft both ways (blurred 4, 3.4
-   wide), black at 0.073 light and 0.2 dark; cut off above its lower half, so that the band along
-   the lens's top does not show it. So it is deepest 5pt below the lens and lighter just under its
-   edge (a ring fitted to the native's shadow round and under iOS's switch, measured:
+   wide), black at 0.073 light and 0.2 dark; fading out upward, so that the band along the lens's
+   top does not show it and no line crosses the lens where it ends: beside the lens the platform's
+   comes on by degrees (the native A/B's own 3x pixels, 3pt out over grey 128: nothing above 0.3
+   of the way down the lens, a third of its depth 0.46 down, most of it 0.6 down, deepest 0.7
+   down), so none above 0.2 of its own box and all of it from 0.55. So it is deepest 5pt below the
+   lens and lighter just under its edge (a ring fitted to the native's shadow round and under iOS's switch, measured:
    scripts/native-ab). A slider's reads as deep, dropped 5pt. */
 .meniscus-glass-shade {
   --shade: 0.073;
@@ -296,9 +297,24 @@
   border-radius: var(--r-capsule);
   translate: 0 6px;
 }
+/* The ring is drawn by a box within, 14pt in from a box that much larger all round, which fades
+   it: a mask cuts at its own element's box (WebKit's, whatever `mask-clip` says), so the element
+   that carries it holds the whole shadow. */
 :is(.meniscus-glass-toggle, .meniscus-glass-slider) > .meniscus-glass-shade {
+  box-sizing: content-box;
+  margin: -14px;
+  padding: 14px;
   scale: 0.965 1;
-  clip-path: inset(45% -12px -12px -12px);
+  mask: linear-gradient(
+    transparent calc(14px + (100% - 28px) * 0.196),
+    #000 calc(14px + (100% - 28px) * 0.546)
+  );
+}
+:is(.meniscus-glass-toggle, .meniscus-glass-slider) > .meniscus-glass-shade::before {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border-radius: inherit;
   box-shadow:
     0 0 4px 3.4px rgb(0 0 0 / var(--shade)),
     inset 0 0 4px 3.4px rgb(0 0 0 / var(--shade));
@@ -310,7 +326,7 @@
    face stands 141 from its middle down, 142 6pt above its bottom edge and 147 just above the
    highlight there (the native A/B's own 3x pixels; nothing like it toward its top). White at
    0.055 a point above the edge, gone 7pt above it, as strong as the press. */
-:is(.meniscus-glass-toggle-thumb, .meniscus-glass-slider-thumb) {
+:is(.meniscus-glass-toggle-thumb, .meniscus-glass-slider-thumb, .meniscus-glass-segment-thumb) {
   --lens-foot: linear-gradient(
     to top,
     rgb(255 255 255 / calc(var(--glass-pressure, 0) * 0.055)) 1px,
@@ -351,6 +367,13 @@
 }
 [data-theme='dark'] .meniscus-glass-shade-face::before {
   --shade: 0.23;
+}
+/* A segmented control's lens, fainter: over grey 128 the platform's face, 126 in its lower half,
+   stands 123 5pt down from its top, 119 10 to 11pt down and 125 again 17pt down, alike in either
+   appearance (the native A/B's own 3x pixels). */
+:is(.meniscus-glass-segment-thumb, [data-theme='dark'] .meniscus-glass-segment-thumb)
+  > .meniscus-glass-shade-face::before {
+  --shade: 0.07;
 }
 /*
  * A slider, iOS's on either platform (measured: scripts/native-ab; the Mac's chosen from iOS's
@@ -439,7 +462,9 @@
 }
 /* A thumb that stays white while held is no lens: no shadow on its face. */
 [data-opaque='true'] .meniscus-glass-shade-face,
-[data-contrast='true'] .meniscus-glass-slider-thumb > .meniscus-glass-shade-face {
+[data-contrast='true']
+  :is(.meniscus-glass-slider-thumb, .meniscus-glass-segment-thumb)
+  > .meniscus-glass-shade-face {
   display: none;
 }
 

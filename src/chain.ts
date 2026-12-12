@@ -249,11 +249,25 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
   // point smears what native's lens shows sharp). It reaches past the glass's edge, where the
   // filter has nothing: the outermost pixels made whole again keep the colour of what lies within.
   const smoothing = () => String(Math.min(0.5, 1 / devicePixelRatio))
-  const smooth = primitive('feGaussianBlur', {
-    in: 'stepped',
-    stdDeviation: smoothing(),
-    result: 'soft',
-  })
+  // A held lens (no blur, its face scaled) shows lines as sharp as the backdrop's own: native's
+  // keeps them a pixel wide. A blur of one device pixel is the least a Gaussian here does (less is
+  // none at all, and the bend's steps show), and it doubles them: its three-pixel kernel instead,
+  // half its weight on the pixel itself.
+  const fine = material.blur === 0 && material.bend?.magnification !== undefined
+  const smooth = fine
+    ? primitive('feConvolveMatrix', {
+        in: 'stepped',
+        order: '3',
+        kernelMatrix: '0 1 0 1 4 1 0 1 0',
+        edgeMode: 'duplicate',
+        preserveAlpha: 'false',
+        result: 'soft',
+      })
+    : primitive('feGaussianBlur', {
+        in: 'stepped',
+        stdDeviation: smoothing(),
+        result: 'soft',
+      })
   const cover = primitive('feComponentTransfer', { in: source, result: 'cover' })
   cover.append(primitive('feFuncA', { type: 'discrete', tableValues: '0 1 1 1 1 1 1 1' }))
   const whole = primitive('feColorMatrix', {
@@ -571,7 +585,7 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
       set(filter, 'width', String(w))
       set(filter, 'height', String(h))
       // The screen's own pixel, as it is now: a window moved to another screen is laid again.
-      set(smooth, 'stdDeviation', smoothing())
+      if (!fine) set(smooth, 'stdDeviation', smoothing())
       if (field) {
         set(field, 'stdDeviation', String(Math.min(w, h) / 5))
         // Half a point in, or a quarter of the short side on glass too thin for that.

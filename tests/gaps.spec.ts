@@ -342,7 +342,7 @@ test('9. a sheet is a modal dialog in the top layer over the veiled window', asy
 })
 
 test('10. a plated glass in the top layer is drawn on a plate there', async ({ page }) => {
-  await open(page, 'panels', { platform: 'macos', extra: 'rgb=40,160,90&sheet=ios.lens' })
+  await open(page, 'panels', { platform: 'macos', extra: 'rgb=40,160,90&sheet=ios.switch.lens' })
   const centre = { x: 360 + 210, y: 80 + 60 }
   const raw = await pixel(page, centre.x, centre.y)
   await page.getByRole('button', { name: 'Open sheet' }).click()

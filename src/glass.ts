@@ -22,6 +22,7 @@ import { createPlate } from './plate.js'
 import { followPointer } from './rim-light.js'
 import { sampleSpring, springs } from './spring.js'
 
+type Made = { width: number; height: number; radius: number }
 /**
  * A material by name (materials.ts) or as data (material.ts), or the original options; and how the
  * glass behaves.
@@ -33,8 +34,11 @@ export type AttachOptions = (GlassOptions | { material: MaterialId | Material })
    * and stretch with it as it moves.
    */
   dynamic?: boolean
-  /** The size a dynamic glass's maps are made for. */
-  made?: { width: number; height: number; radius: number }
+  /**
+   * The size a dynamic glass's maps are made for: the size it settles at while held, or what gives
+   * it as the glass is first shown (nothing: the size it is caught at).
+   */
+  made?: Made | (() => Made | undefined)
   /**
    * Inside anything that filters its backdrop (a dialog's or a toolbar's glass), a backdrop filter
    * would see nothing behind it: the element is drawn on that glass instead, with no filter of its
@@ -199,7 +203,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   let size = '',
     unfollow: (() => void) | undefined,
     shown = false,
-    first = options.made
+    first = typeof options.made === 'function' ? undefined : options.made
   // Lays the current pieces over a glass `w` by `h`; a plate's whole map, made for `made`, with
   // its shape's part on the shape and its margin around it.
   const layout = (w: number, h: number) => {
@@ -319,7 +323,12 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       const newly = take(`${identityOf(material)}/${bending}/${next}/${look}/${space}`)
       if (!shown && !dynamic && bending && newly) materialise()
       shown = true
-      if (dynamic) first ??= { width: w, height: h, radius: r }
+      if (dynamic)
+        first ??= (typeof options.made === 'function' ? options.made() : undefined) ?? {
+          width: w,
+          height: h,
+          radius: r,
+        }
       made = first ?? { width: w, height: h }
       current = first
         ? lens(first.width, first.height, first.radius, material, look, space)

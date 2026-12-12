@@ -16,7 +16,7 @@ import { expectRole, open, pixel } from './helpers.js'
  *      trigger while it is open closes it and opens it again (a host that toggles), or a menu its
  *      host removes does not shrink away (no withdrawing copy); a press outside does not close it
  *      and call onClose;
- *  16. a plated glass in a Menu (`ios.lens`) is not drawn on a plate within it in the top layer:
+ *  16. a plated glass in a Menu (`ios.switch.lens`, which lightens what it shows) is not drawn on a plate within it in the top layer:
  *      no plate inside it, the plate not covering it or carrying no filter, the page untouched
  *      within it, or the plate not moving with it when the trigger moves;
  *  17. a Palette does not pass on what its field and its root take: the field's `readOnly` does
@@ -143,7 +143,7 @@ test('15. a menu lies in the top layer, anchored to its trigger', async ({ page 
 test('16. a plated glass in a menu is drawn on a plate within it, and moves with it', async ({
   page,
 }) => {
-  await open(page, 'anchored', { platform: 'macos', extra: 'rgb=40,160,90&menu=ios.lens' })
+  await open(page, 'anchored', { platform: 'macos', extra: 'rgb=40,160,90&menu=ios.switch.lens' })
   const trigger = page.getByRole('button', { name: 'Switcher' })
   const card = await box(page.getByTestId('clip')),
     t = await box(trigger)
