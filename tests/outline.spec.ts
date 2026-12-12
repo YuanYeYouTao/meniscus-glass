@@ -285,6 +285,15 @@ test('1. its field is a pure function of the point, on the side its path puts it
   expect(unsteady).toEqual([])
 })
 
+test('1. an outline read again is kept as long as any that came after it', () => {
+  // Read again after 255 others, it is still the one kept when one more comes.
+  const first = outline(500, 44, 22, 'continuous')
+  for (let n = 1; n < 256; n++) outline(500 + n, 44, 22, 'continuous')
+  outline(500, 44, 22, 'continuous')
+  outline(1000, 44, 22, 'continuous')
+  expect(outline(500, 44, 22, 'continuous')).toBe(first)
+})
+
 test('1. a group of one glass with no straight stretch covers nothing outside it', async ({
   page,
 }) => {
