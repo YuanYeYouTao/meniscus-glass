@@ -211,20 +211,19 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
           element.style.getPropertyPriority(name),
         ] as const,
     )
+  // Draws the element to `path` (none: its own shape) and `lines` outside it (css/glass.css; a
+  // held control's, as it is pressed; along a continuous outline, kept off its shallow stretches:
+  // outsideShadow).
   let drawnTo: string | undefined, outside: Outside | undefined
-  // What is drawn outside the shape (css/glass.css); a held control's, as it is pressed; along a
-  // continuous outline, its lines kept off its shallow stretches (outsideShadow).
-  const lineOutside = () => {
-    if (outside)
+  const drawTo = (path: string | undefined, lines = outside) => {
+    outside = lines
+    if (lines)
       element.style.setProperty(
         '--glass-outside',
-        outsideShadow(outside, dynamic, drawnTo ? 1 / devicePixelRatio : 0),
+        outsideShadow(lines, dynamic, path ? 1 / devicePixelRatio : 0),
       )
-  }
-  const drawTo = (path: string | undefined) => {
     if (path === drawnTo) return
     drawnTo = path
-    lineOutside()
     if (path) {
       element.style.setProperty('border-shape', `path("${path}")`)
       const change = getComputedStyle(element).willChange
@@ -500,9 +499,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       element.style.setProperty('--refract', `url(#${filter.id})`)
       if (filter.cut) element.style.setProperty('--glass-cut', filter.cut)
       element.dataset.refracting = 'true'
-      outside = lines
-      lineOutside()
-      drawTo(path || undefined)
+      drawTo(path || undefined, lines)
       if (plate) {
         element.style.backdropFilter = 'none'
         plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id}) var(--seal,)`
