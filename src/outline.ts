@@ -126,9 +126,9 @@ const steps = 8
  */
 export function outline(width: number, height: number, radius: number, corner: Corner): Outline {
   const key = `${corner}/${width}/${height}/${radius}`
-  const kept = outlines.get(key)
-  if (kept) return kept
-  const made = makeOutline(width / 2, height / 2, radius, corner)
+  const made = outlines.get(key) ?? makeOutline(width / 2, height / 2, radius, corner)
+  // Most recently used last: the least recently used leaves first.
+  outlines.delete(key)
   outlines.set(key, made)
   if (outlines.size > keptOutlines) outlines.delete(outlines.keys().next().value!)
   return made
