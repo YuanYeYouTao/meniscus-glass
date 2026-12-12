@@ -377,7 +377,7 @@ async function fixture(page: Page, theme: 'light' | 'dark' = 'light') {
     document.documentElement.dataset.motion = 'reduced'
   })
 }
-type Change = { outside?: false; corner?: false }
+type Change = { outside?: false; corner?: false; radius?: string }
 async function glassAt(
   page: Page,
   id: string,
@@ -395,7 +395,7 @@ async function glassAt(
       if (change.corner === false) delete material.corner
       element.id = id
       element.dataset.glass = ''
-      element.style.cssText = `position:fixed;z-index:1001;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;border-radius:${Math.min(box.width, box.height) / 2}px;backdrop-filter:var(--glass-regular)`
+      element.style.cssText = `position:fixed;z-index:1001;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;border-radius:${change.radius ?? `${Math.min(box.width, box.height) / 2}px`};backdrop-filter:var(--glass-regular)`
       document.body.append(element)
       ;(window as unknown as Record<string, unknown>)[id] = attachGlass(element, { material })
     },
@@ -680,6 +680,49 @@ test('3. an iOS glass circle is drawn as it was', async ({ page }) => {
   evidence.circle = { shape, differing }
   expect(shape).toBe('none')
   expect(differing).toBe(0)
+})
+
+test('3. corners one radius cannot draw keep the shape CSS gives them', async ({ page }) => {
+  // A circle by a percentage, as the same circle by its radius draws it; an ellipse by one, and
+  // corners unlike, as the same glass with round corners draws them; none given a shape of its own.
+  await fixture(page)
+  const cases: {
+    box: { x: number; y: number; width: number; height: number }
+    radius: string
+    like: Change
+  }[] = [
+    { box: { x: 40, y: 40, width: 120, height: 120 }, radius: '50%', like: { radius: '60px' } },
+    {
+      box: { x: 40, y: 200, width: 200, height: 100 },
+      radius: '50%',
+      like: { radius: '50%', corner: false },
+    },
+    {
+      box: { x: 40, y: 340, width: 200, height: 100 },
+      radius: '30px 30px 0 0',
+      like: { radius: '30px 30px 0 0', corner: false },
+    },
+  ]
+  const read = []
+  for (const [k, { box, radius, like }] of cases.entries()) {
+    await glassAt(page, `own${k}`, box, { radius })
+    await glassAt(page, `like${k}`, { ...box, x: box.x + 400 }, like)
+    const shape = await page.evaluate(
+      (id) => getComputedStyle(document.getElementById(id)!).getPropertyValue('border-shape'),
+      `own${k}`,
+    )
+    const own = await settled(page, box),
+      alike = await settled(page, { ...box, x: box.x + 400 })
+    let differing = 0
+    own.forEach((row, j) => row.forEach((level, i) => (differing += +(level !== alike[j]![i]))))
+    read.push({ radius, shape, differing })
+  }
+  evidence.cssCorners = read
+  expect(read.map(({ shape, differing }) => [shape, differing])).toEqual([
+    ['none', 0],
+    ['none', 0],
+    ['none', 0],
+  ])
 })
 
 test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
