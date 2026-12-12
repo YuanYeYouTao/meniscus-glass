@@ -184,10 +184,10 @@ export const writer =
   }
 /**
  * The rim at a point `depth` pt inside, the shape's own normal there (rx, ry), its outermost pixel
- * covered by `coverage`: the map's blue at the point and at its mirror images in the other
- * quadrants ((1, 1), (−1, 1), (1, −1), (−1, −1)), and its alpha. All four share their depth; a
- * table rim their light too, while the normal's angle written for an `add` or `lift` rim is each
- * quadrant's own.
+ * covered by `coverage`: the map's blue and alpha at the point and at its mirror images in the
+ * other quadrants ((1, 1), (−1, 1), (1, −1), (−1, −1)). All four share their depth; a table rim
+ * their light too (its bottom half's own, RimTable.below, where the mirror faces down), while the
+ * normal's angle written for an `add` or `lift` rim is each quadrant's own.
  */
 export function rimShade(
   rim: Rim | undefined,
@@ -199,25 +199,33 @@ export function rimShade(
   coverage: number,
 ) {
   let blue = [mixRest, mixRest, mixRest, mixRest],
-    alpha = 128
+    alpha = [128, 128, 128, 128]
   if (table) {
-    const lit = tableRim(
-      table,
-      Math.atan2(Math.abs(rx), Math.abs(ry)),
-      depth,
-      widths!.band,
-      widths!.tail,
-    )
-    blue = blue.fill(
-      mixRest +
-        lit.mix * coverage * (rim?.mode === 'table' && rim.glow !== undefined ? 1 - mixRest : 1),
-    )
-    alpha = Math.round(128 + lit.add * coverage)
+    const shade = (down: boolean) => {
+      const lit = tableRim(
+        table,
+        Math.atan2(Math.abs(rx), Math.abs(ry)),
+        depth,
+        widths!.band,
+        widths!.tail,
+        down,
+      )
+      return [
+        mixRest +
+          lit.mix * coverage * (rim?.mode === 'table' && rim.glow !== undefined ? 1 - mixRest : 1),
+        Math.round(128 + lit.add * coverage),
+      ] as const
+    }
+    // The point's own half (ry > 0: its bottom) and its mirror's across the middle line.
+    const own = shade(ry > 0),
+      mirror = table.below ? shade(ry <= 0) : own
+    blue = [own[0], own[0], mirror[0], mirror[0]]
+    alpha = [own[1], own[1], mirror[1], mirror[1]]
   } else if (rim && rim.mode !== 'table') {
     const angle = (sx: number, sy: number) =>
       (((((Math.atan2(sy * ry, sx * rx) * 180) / Math.PI) % 360) + 360) % 360) / 360
     blue = [angle(1, 1), angle(-1, 1), angle(1, -1), angle(-1, -1)]
-    alpha = Math.round(128 + 127 * radial(rim.radial, depth) * coverage)
+    alpha = alpha.fill(Math.round(128 + 127 * radial(rim.radial, depth) * coverage))
   }
   return { blue, alpha }
 }
@@ -437,11 +445,11 @@ export function lens(
         }
         const own = target === image,
           shade = (k: number) => (own ? blue[k]! : 0.5),
-          cover = own ? alpha : 255
-        write(target, i, j, dx, dy, shade(0), cover)
-        write(target, right, j, -dx, dy, shade(1), cover)
-        write(target, i, bottom, dx, -dy, shade(2), cover)
-        write(target, right, bottom, -dx, -dy, shade(3), cover)
+          cover = (k: number) => (own ? alpha[k]! : 255)
+        write(target, i, j, dx, dy, shade(0), cover(0))
+        write(target, right, j, -dx, dy, shade(1), cover(1))
+        write(target, i, bottom, dx, -dy, shade(2), cover(2))
+        write(target, right, bottom, -dx, -dy, shade(3), cover(3))
       }
     }
   // Each axis cut into its start, a middle one CSS pixel long that stretches along a straight

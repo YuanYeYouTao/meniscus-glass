@@ -516,8 +516,8 @@ ASSERTIONS = [
     ("ios", r"alert|dialog|menu", None, ["top.hi", "bottom.hi"], 5, BOTH, FLAT,
      "iOS alert: lit on top and bottom"),
     # A sheet's top is lit less at its outermost row (+22 light, +37 dark, against an alert's +36
-    # and +50), its bottom too in light (+22) but not in dark (+48): a rim alike top and bottom
-    # takes its top's, and its dark bottom stays 10 levels short.
+    # and +50); its bottom is lit its own way (+24 light, +46 dark, falling faster inward), which
+    # the sheet's rim table states apart from its top (RimTable.below).
     ("ios", r"sheet", None, ["top.hi", "bottom.hi"], 5, BOTH, FLAT,
      "iOS sheet: lit on top and bottom"),
     ("ios", r"sheet|alert|dialog|menu", None, ["top.line", "bottom.line"], 12, BOTH, FLAT,
