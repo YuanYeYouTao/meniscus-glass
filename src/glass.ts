@@ -72,12 +72,23 @@ export interface Glass {
 }
 
 /*
- * Glass at rest of one material, size and look draws the same picture, so it shares one filter and
- * the one set of maps in it (a list's buttons, each message's), held while any of it is shown.
- * Glass with something of its own (a strength, a light turned, a face ever filled, a plate) has its
- * own.
+ * A filter and the maps it is drawn with (`lens`), kept while any glass holds it. Glass at rest of
+ * one material, size and look draws the same picture, so it shares one (a list's buttons, each
+ * message's), found by its key; glass with something of its own (a strength, a light turned, a face
+ * ever filled, a plate) has its own, with none. Every hold is an object of its own: one let go twice
+ * lets go of nothing more. Its bend is set as it is made, rising (`rising`) while the glass that
+ * made it bends in (`rise`, below), whichever glass shows it then.
  */
-const sharedFilters = new Map<string, { filter: GlassFilter; users: number }>()
+type Entry = { filter: GlassFilter; lens: Lens; key?: string; holds: Set<Hold>; rising: number }
+type Hold = { entry: Entry }
+const sharedFilters = new Map<string, Entry>()
+const letGo = (hold: Hold | undefined) => {
+  if (!hold?.entry.holds.delete(hold) || hold.entry.holds.size) return
+  const { filter, key, rising } = hold.entry
+  cancelAnimationFrame(rising)
+  filter.remove()
+  if (key !== undefined) sharedFilters.delete(key)
+}
 const identities = new WeakMap<Material, number>()
 let identified = 0
 const identityOf = (material: Material) => {
@@ -124,20 +135,21 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   const dynamic = !!options.dynamic,
     material = materialOfOptions(options)
   let strength = Math.max(0, options.strength ?? (dynamic ? 0 : 1)),
-    current: Lens | undefined,
-    filter: GlassFilter | undefined,
+    // The filter it is to be drawn through (its maps the lens laid last) and the one it is drawn
+    // through: the same, but for a new size or look until its maps are decoded.
+    held: Hold | undefined,
+    drawn: Hold | undefined,
     filled: Themed<Tone> | undefined,
     light: number | undefined,
     sync = () => {},
     unshare = () => {}
-  const bend = (value: number) => filter?.bend(current, value)
   const glass: Glass = {
     setStrength(value) {
       value = Math.max(0, value)
       const rising = !strength !== !value
       if (value !== strength) unshare()
       strength = value
-      bend(strength)
+      held?.entry.filter.bend(held.entry.lens, strength)
       element.style.setProperty('--glass-pressure', String(Math.min(1, strength)))
       // A control turns to glass as it is pressed and back to its quiet self as it settles.
       if (dynamic && rising) sync()
@@ -145,7 +157,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     setLight(degrees) {
       unshare()
       light = degrees
-      filter?.setLight(degrees)
+      held?.entry.filter.setLight(degrees)
     },
     fill(tone) {
       unshare()
@@ -230,72 +242,73 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     made = { width: 0, height: 0 },
     corner = 0
   /*
-   * The filter it shares (by its key) or its own, as it holds them: the one it is drawn through
-   * (`shown`), and the one it is to be (`held`: `filter`, its maps `current`), which takes its
-   * place once its maps are decoded. Glass that made the filter it shares bends it; the rest show
-   * it as it is bent.
+   * A pane appears by bending in, as Apple's glass materialises: from when it is first shown
+   * (`since`), the filters it makes rise on the emerging spring from nothing to its full strength (a
+   * shared one's: all of it), rather than being there at once. Glass that shows a filter already
+   * made, or does not bend in, makes its filters at their full strength.
    */
-  type Hold = { filter: GlassFilter; key?: string }
-  let held: Hold | undefined,
-    shown: Hold | undefined,
-    mine = true,
-    alone = dynamic || plated || strength !== 1
-  const letGo = ({ filter, key }: Hold) => {
-    const entry = key === undefined ? undefined : sharedFilters.get(key)
-    if (entry && --entry.users) return
-    filter.remove()
-    if (entry) sharedFilters.delete(key!)
-  }
-  // Takes the filter for glass of `key` (its material, size and look), drawn with `next`; whether
-  // it was made now. One taken before and not yet shown is let go.
-  const take = (key: string, next: Lens) => {
-    const was = held
-    if (alone) {
-      if (held && held.key === undefined && next === current) return false
-      held = { filter: glassFilter(material, bending, shaped) }
-      if (light !== undefined) held.filter.setLight(light)
-      mine = true
-    } else {
-      if (key === held?.key) return false
-      let entry = sharedFilters.get(key)
-      mine = !entry
-      if (!entry)
-        sharedFilters.set(
-          key,
-          (entry = { filter: glassFilter(material, bending, shaped), users: 0 }),
-        )
-      entry.users++
-      held = { filter: entry.filter, key }
+  let since: number | undefined
+  const rise = (entry: Entry) => {
+    const samples = sampleSpring(springs.emerge)
+    const step = (now: number) => {
+      // A frame's time is when it began, which can be just before the spring started.
+      const index = Math.min(
+        samples.length - 1,
+        Math.max(0, Math.round(((now - since!) * 60) / 1000)),
+      )
+      entry.filter.bend(
+        entry.lens,
+        (entry.key === undefined ? strength : 1) * Math.min(1, Math.max(0, samples[index]!.value)),
+      )
+      entry.rising = index < samples.length - 1 ? requestAnimationFrame(step) : 0
     }
-    if (was && was !== shown) letGo(was)
-    filter = held.filter
-    return mine
+    step(performance.now())
   }
-  // From here on its filter is its own; the one it shares is shown until its own is laid, and is
-  // no longer bent.
+  let alone = dynamic || plated || strength !== 1
+  // Holds the filter for glass of `key` (its material, size and look; none: its own) drawn with
+  // `lens`, in place of the one it was to be.
+  const hold = (key: string | undefined, lens: Lens) => {
+    let entry = key === undefined ? undefined : sharedFilters.get(key)
+    since ??= !entry && !dynamic && bending && !reducedMotion() ? performance.now() : -Infinity
+    if (!entry) {
+      entry = {
+        filter: glassFilter(material, bending, shaped),
+        lens,
+        key,
+        holds: new Set(),
+        rising: 0,
+      }
+      entry.filter.assemble(lens)
+      if (light !== undefined) entry.filter.setLight(light)
+      if (key !== undefined) sharedFilters.set(key, entry)
+      rise(entry)
+    }
+    const was = held
+    held = { entry }
+    entry.holds.add(held)
+    if (was !== drawn) letGo(was)
+  }
+  // From here on its filter is its own; the one it shares is drawn until its own is laid.
   unshare = () => {
     if (alone) return
     alone = true
-    mine = true
-    if (held && held !== shown) letGo(held)
+    if (held !== drawn) letGo(held)
     held = undefined
-    filter = undefined
-    current = undefined
     size = ''
     sync()
   }
   let size = '',
     unfollow: (() => void) | undefined,
-    appeared = false,
     // Only a dynamic glass's maps are made for a size of their own.
     first = dynamic && typeof options.made !== 'function' ? options.made : undefined
-  // Lays the current pieces over a glass `w` by `h`; a plate's whole map, made for `made`, with
-  // its shape's part on the shape and its margin around it.
+  // Lays the pieces held over a glass `w` by `h`; a plate's whole map, made for `made`, with its
+  // shape's part on the shape and its margin around it.
   const layout = (w: number, h: number) => {
-    const pad = current!.pad,
+    const { filter, lens } = held!.entry,
+      pad = lens.pad,
       across = w / made.width,
       down = h / made.height
-    filter!.layout(current!, w + 2 * pad, h + 2 * pad, (piece) => {
+    filter.layout(lens, w + 2 * pad, h + 2 * pad, (piece) => {
       const [x, width] = plated
           ? [pad * (1 - across), (made.width + 2 * pad) * across]
           : place(piece.x, w),
@@ -308,19 +321,19 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   // The plate under the element wherever it is drawn, its transform included, and the maps laid
   // over it, each written only as it changes. Read after the page is laid out, never from within a
   // script that has just moved it.
-  let laid: { lens: Lens; box: string } | undefined
+  let laid: { entry: Entry; box: string } | undefined
   const underlay = () => {
-    if (!plate || !current) return
+    if (!plate || !held) return
     // Within the element, its own size: the element's transform carries the plate.
     const box = plate.inside
         ? { width: element.offsetWidth, height: element.offsetHeight }
         : element.getBoundingClientRect(),
-      pad = current.pad,
+      pad = held.entry.lens.pad,
       round = `${corner * (box.width / element.offsetWidth)}px / ${corner * (box.height / element.offsetHeight)}px`
     plate.place(-pad, -pad, box.width + 2 * pad, box.height + 2 * pad)
     const next = `${box.width}/${box.height}/inset(${pad}px round ${round})`
-    if (laid?.lens === current && laid.box === next) return
-    laid = { lens: current, box: next }
+    if (laid?.entry === held.entry && laid.box === next) return
+    laid = { entry: held.entry, box: next }
     plate.plate.style.clipPath = `inset(${pad}px round ${round})`
     layout(box.width, box.height)
   }
@@ -351,25 +364,6 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       placed = placing()
       after.observe(plate!.plate)
     })
-  // A pane appears by bending in, as Apple's glass materialises: its bend rises on the emerging
-  // spring from nothing to its full strength, rather than being there at once.
-  let rising = 0
-  const materialise = () => {
-    if (reducedMotion()) return
-    const samples = sampleSpring(springs.emerge),
-      start = performance.now()
-    const step = (now: number) => {
-      // A frame's time is when it began, which can be just before the spring started.
-      const index = Math.min(
-        samples.length - 1,
-        Math.max(0, Math.round(((now - start) * 60) / 1000)),
-      )
-      bend(strength * Math.min(1, Math.max(0, samples[index]!.value)))
-      rising = index < samples.length - 1 ? requestAnimationFrame(step) : 0
-    }
-    bend(0)
-    rising = requestAnimationFrame(step)
-  }
   const quiet = () => {
     element.style.removeProperty('--refract')
     element.style.removeProperty('--glass-blur')
@@ -449,17 +443,12 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       const drawing = first
         ? lens(first.width, first.height, first.radius, material, look, space, kind)
         : lens(w, h, r, material, look, space, kind)
-      // Glass sharing a filter that is already shown does not bend it in again.
       // The screen's ratio too: the maps are painted for its device pixels.
-      const newly = take(
-        `${identityOf(material)}/${turning}/${bending}/${next}/${devicePixelRatio}/${look}/${space}`,
-        drawing,
-      )
-      if (!appeared && !dynamic && bending && newly) materialise()
-      appeared = true
+      const key = alone
+        ? undefined
+        : `${identityOf(material)}/${turning}/${bending}/${next}/${devicePixelRatio}/${look}/${space}`
+      if (!held || held.entry.key !== key || held.entry.lens !== drawing) hold(key, drawing)
       made = first ?? { width: w, height: h }
-      current = drawing
-      filter!.assemble(current)
       if (plated && !plate) {
         plate = createPlate(element, underlay)
         moves.observe(element, { attributes: true, attributeFilter: ['style', 'class'] })
@@ -487,35 +476,32 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     const path = shaped && outline(w, h, r, kind).path(),
       lines = material.outside && themed(material.outside, look)
     const tone = filled ?? material.tone,
-      drawn = filter!,
-      holding = held!
-    drawn.look(tone && themed(tone, look), space)
+      holding = held!,
+      { filter, lens: laying } = holding.entry
+    filter.look(tone && themed(tone, look), space)
     // No rim where its face is filled, nor where its maps paint none (a pane past `upTo`): working
     // out one that adds nothing, and reading the maps for it, doubles what such a pane costs a
     // frame without GPU compositing (design.md §2).
-    drawn.showRim(!filled && rimDrawn(material, made.width, made.height))
-    // Laid once its map has loaded (Lens.decoded), and a filter that cuts what it cuts by: its
-    // filter, its outline and the lines outside it together, the filter it was drawn through let
-    // go after. Until then the glass is drawn as it was, or with its colour alone.
-    const laying = current!
+    filter.showRim(!filled && rimDrawn(material, made.width, made.height))
+    // Laid once its map has loaded (Lens.decoded), and a filter that cuts what it cuts by, if it
+    // is still the one held: its filter, its outline and the lines outside it together, the filter
+    // it was drawn through let go after. Until then the glass is drawn as it was, or with its
+    // colour alone.
     void Promise.all([laying.decoded, shaped && coversAll().decoded]).then(() => {
-      if (current !== laying || filter !== drawn || !live) return
-      if (opaque() || (dynamic && !strength)) return
-      element.style.setProperty('--refract', `url(#${drawn.id})`)
+      if (held !== holding || !live || opaque() || (dynamic && !strength)) return
+      if (drawn !== holding) {
+        letGo(drawn)
+        drawn = holding
+      }
+      element.style.setProperty('--refract', `url(#${filter.id})`)
       element.dataset.refracting = 'true'
       outside = lines
       lineOutside()
       drawTo(path || undefined)
-      if (shown !== holding) {
-        if (shown) letGo(shown)
-        shown = holding
-      }
       if (plate) {
         element.style.backdropFilter = 'none'
-        plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${drawn.id})`
+        plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id})`
       }
-      // While it bends in, the rising spring alone sets its strength.
-      if (!rising && mine) bend(strength)
     })
   }
   // Transparency, the theme and the system's slider change the glass; a page writing the same
@@ -534,16 +520,13 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   sync()
   glass.dispose = () => {
     live = false
-    cancelAnimationFrame(rising)
-    // Glass still sharing its filter is left bent all the way.
-    if (held?.key !== undefined) bend(strength)
     unfollow?.()
     resize.disconnect()
     appearance.disconnect()
     moves.disconnect()
     after.disconnect()
-    if (held && held !== shown) letGo(held)
-    if (shown) letGo(shown)
+    letGo(held)
+    letGo(drawn)
     quiet()
     plate?.remove()
     element.style.removeProperty('--glass-outside')
