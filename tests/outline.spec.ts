@@ -972,3 +972,42 @@ test('6. leaving its outline, an iOS capsule gives the element back its own styl
   expect(allAfter).toEqual({ ...own0, ...unattached })
   expect(await filters()).toBe(before + 2)
 })
+
+test('7. with the host’s seal on, glass cut to its outline keeps the outline’s partial cover', async ({
+  page,
+}) => {
+  // A capsule and a group of two, over the page and then with the seal the host sets over the
+  // window's frost: every device pixel alike, the shoulder's half-covered ones too.
+  await fixture(page)
+  await glassAt(page, 'sealed', { x: 40, y: 60, width: 91, height: 50 }, { outside: false })
+  await page.evaluate(async () => {
+    const { attachGlassGroup } = (
+      window as unknown as { meniscus: typeof import('../src/index.js') }
+    ).meniscus
+    const group = document.createElement('div')
+    group.style.cssText = 'position:fixed;z-index:1001;left:40px;top:160px;display:flex;gap:10px'
+    group.innerHTML =
+      '<div data-glass-shape style="width:60px;height:40px;border-radius:20px"></div>'.repeat(2)
+    document.body.append(group)
+    attachGlassGroup(group, { material: 'ios.app.button', spacing: 40 })
+    while (group.dataset.refracting !== 'true') await new Promise(requestAnimationFrame)
+  })
+  const boxes = {
+    capsule: { x: 30, y: 50, width: 111, height: 70 },
+    group: { x: 30, y: 150, width: 150, height: 60 },
+  }
+  const read: Record<string, number> = {}
+  for (const [name, box] of Object.entries(boxes)) {
+    const bare = await settled(page, box)
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty('--seal', 'url(#meniscus-seal)'),
+    )
+    const sealed = await settled(page, box)
+    await page.evaluate(() => document.documentElement.style.removeProperty('--seal'))
+    let differing = 0
+    bare.forEach((row, j) => row.forEach((level, i) => (differing += +(level !== sealed[j]![i]))))
+    read[name] = differing
+  }
+  evidence.sealed = read
+  expect(read).toEqual({ capsule: 0, group: 0 })
+})
