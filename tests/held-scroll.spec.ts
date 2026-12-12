@@ -14,7 +14,10 @@ import { open, pixel } from './helpers.js'
  *   2. the shadow is cut at the control's box: over grey 128 on the `chosen` case, below a held
  *      switch or slider and its lens nothing is more than 3 levels darker than the grey;
  *   3. a plated glass gives the scroller something to scroll: at some frame from the page's load
- *      until it has been glass for a while, the scroller scrolls past its own width or height.
+ *      until it has been glass for a while, the scroller scrolls past its own width or height;
+ *   4. a segmented control leaves the baseline of the text beside it (the `inline` case: in a line
+ *      of text and in a row lined up by baseline, the text the size of its labels), at rest or
+ *      held: the foot of a label's glyphs and of the text's differ.
  */
 const box = async (locator: Locator) => (await locator.boundingBox())!
 const thumbOf = (page: Page, control: 'switch' | 'slider' | 'segmented control') =>
@@ -124,4 +127,38 @@ for (const control of ['switch', 'slider'] as const)
       Math.max(...dark),
       `below the ${control} ${dark.map((v) => v.toFixed(0))}`,
     ).toBeGreaterThan(3)
+  })
+
+for (const platform of ['ios', 'macos'] as const)
+  test(`a segmented control stands on the baseline of the text beside it (${platform})`, async ({
+    page,
+  }) => {
+    await open(page, 'inline', { platform })
+    await page.waitForTimeout(300)
+    // The foot of the text's glyphs before it and of its label "Day", in a line and in a row.
+    const feet = () =>
+      page.evaluate(() =>
+        ['line', 'row'].map((id) => {
+          const host = document.querySelector(`[data-testid="${id}"]`)!,
+            text = document.createTreeWalker(host, NodeFilter.SHOW_TEXT).nextNode()!,
+            label = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Day')!
+          const foot = (node: Node) => {
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            return range.getBoundingClientRect().bottom
+          }
+          return `${id}: ${foot(label) - foot(text)}`
+        }),
+      )
+    expect(await feet(), 'at rest').toEqual(['line: 0', 'row: 0'])
+    const thumb = page
+        .getByRole('tablist', { name: 'In row' })
+        .locator('.meniscus-glass-segment-thumb'),
+      rest = await box(thumb)
+    await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 2)
+    await page.mouse.down()
+    await expect(thumb).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+    await page.waitForTimeout(600)
+    expect(await feet(), 'held').toEqual(['line: 0', 'row: 0'])
+    await page.mouse.up()
   })

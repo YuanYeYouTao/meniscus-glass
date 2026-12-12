@@ -1224,6 +1224,29 @@ function Edge() {
 }
 
 /*
+ * A segmented control in a line of text and in a row lined up by baseline, the text beside it the
+ * size of its labels (tests/held-scroll.spec.ts).
+ */
+function Inline() {
+  const [view, setView] = useState('week')
+  const days = [
+    { value: 'day', label: 'Day' },
+    { value: 'week', label: 'Week' },
+  ]
+  return (
+    <div className="column">
+      <p className="inline" data-testid="line">
+        Show <Segmented label="In line" items={days} value={view} onChange={setView} /> by
+      </p>
+      <div className="inline inline-row" data-testid="row">
+        <span>Show</span>
+        <Segmented label="In row" items={days} value={view} onChange={setView} />
+      </div>
+    </div>
+  )
+}
+
+/*
  * Every control together, in each of its states, as a host's window lays them out: the look of
  * the whole set over the picture (tests/look.spec.ts).
  */
@@ -1380,6 +1403,7 @@ const cases: Record<string, () => ReactNode> = {
   look: () => <Look />,
   chosen: () => <Chosen />,
   edge: () => <Edge />,
+  inline: () => <Inline />,
   roles: () => (
     <div className="grid">
       {(Object.keys(roles) as Role[]).map((role) => (
