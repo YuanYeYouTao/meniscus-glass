@@ -57,20 +57,24 @@ export function createPlate(element: HTMLElement, moved: () => void) {
   element.before(corner)
   const block = new ResizeObserver(moved)
   block.observe(corner.offsetParent ?? document.documentElement)
-  // Where the corner lies within the containing block when no anchor places it, and all it was
-  // last given: nothing is written again that has not changed.
+  // Where the corner lies within the containing block when no anchor places it, the plate's offset
+  // from there, and all it was last given: nothing is written again that has not changed.
   let left = 0,
     top = 0,
+    offset = { x: 0, y: 0 },
     given = ''
   return {
     plate,
     inside: false,
     /** Lays it over `x`, `y` (from the element's box as drawn), `width` by `height` (CSS px). */
     place(x: number, y: number, width: number, height: number) {
+      // Measured by the plate, not the corner: laid round the element, it is drawn round it under
+      // a mirrored ancestor too, where the corner's point is drawn at the element's other side.
       const box = element.getBoundingClientRect(),
-        at = corner.getBoundingClientRect()
-      left += box.left - at.left
-      top += box.top - at.top
+        at = plate.getBoundingClientRect()
+      left += box.left - at.left + offset.x
+      top += box.top - at.top + offset.y
+      offset = { x, y }
       const next = `${left}/${top}/${x}/${y}/${width}/${height}`
       if (next === given) return
       given = next
