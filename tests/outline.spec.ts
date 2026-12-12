@@ -744,6 +744,37 @@ test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
   expect(read).toEqual({ shape: 'none', hit: true })
 })
 
+test('5. a capsule a third of a point past a whole one ends on the device pixel it is laid to', async ({
+  page,
+}) => {
+  // Two thirds past: its glass and its path end there (275 device pixels for 91⅔, not 92's 276).
+  // One third past, where Chromium lays a backdrop filter over whole points only: both end at the
+  // whole point before it, together.
+  await fixture(page)
+  const read = []
+  for (const [k, width] of [91 + 2 / 3, 91 + 1 / 3].entries()) {
+    const box = { x: 40, y: 60 + 100 * k, width, height: 50 }
+    await glassAt(page, `third${k}`, box, { outside: false })
+    const path = await page.evaluate(
+        (id) => document.getElementById(id)!.style.getPropertyValue('border-shape'),
+        `third${k}`,
+      ),
+      xs = path
+        .match(/-?[\d.]+/g)!
+        .map(Number)
+        .filter((_, n) => n % 2 === 0),
+      rows = await settled(page, { x: 30, y: box.y, width: 120, height: 50 }),
+      middle = rows[75]!,
+      face = middle.filter((level) => Math.abs(level - 128) > 1).length
+    read.push({ width, across: Math.max(...xs), face })
+  }
+  evidence.thirds = read
+  expect(read[0]!.across).toBeCloseTo(91 + 2 / 3, 3)
+  expect(read[0]!.face).toBe(275)
+  expect(read[1]!.across).toBeCloseTo(91, 3)
+  expect(read[1]!.face).toBe(273)
+})
+
 test('5. a capsule made longer or shorter takes the outline of its new size', async ({ page }) => {
   await fixture(page)
   const box = { x: 40, y: 60, width: 400, height: 120 },
