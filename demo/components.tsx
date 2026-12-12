@@ -25,6 +25,7 @@ import {
   EmptyState,
   Folder,
   Glass,
+  GlassGroup,
   GlassPlatform,
   LockSheet,
   Menu,
@@ -1172,16 +1173,52 @@ function Chosen() {
 }
 
 /*
- * A slider and a switch (on) against the foot of a scroller with nothing to scroll, the switch
- * against its end too (tests/held-scroll.spec.ts); scroller=page: against the page's bottom right.
+ * Against the foot of a scroller with nothing to scroll (tests/held-scroll.spec.ts): a slider and a
+ * switch (on), the switch against its end too; edge=segment: a segmented control, its last segment
+ * chosen, against its end; edge=lens: a bare glass of `ios.lens` (attachGlass), and edge=group: a
+ * glass group of one capsule, against its end. scroller=page: against the page's bottom right.
  */
 function Edge() {
   const [on, setOn] = useState(true)
   const [level, setLevel] = useState(40)
+  const [view, setView] = useState('month')
+  const lens = useRef<HTMLDivElement>(null)
+  const edge = query.get('edge')
+  useLayoutEffect(() => {
+    if (!lens.current) return
+    const glass = meniscus.attachGlass(lens.current, { material: 'ios.lens' })
+    return () => glass.dispose()
+  }, [])
   return (
-    <div className="edge" data-testid="scroller" data-page={query.get('scroller') === 'page'}>
-      <Slider label="Level" value={level} min={0} max={100} onChange={setLevel} />
-      <Toggle label="Switch" checked={on} onChange={setOn} />
+    <div
+      className="edge"
+      data-testid="scroller"
+      data-page={query.get('scroller') === 'page'}
+      data-edge={edge ?? undefined}
+    >
+      {edge === 'segment' ? (
+        <Segmented
+          label="View"
+          items={[
+            { value: 'day', label: 'Day' },
+            { value: 'week', label: 'Week' },
+            { value: 'month', label: 'Month' },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+      ) : edge === 'lens' ? (
+        <div ref={lens} className="edge-lens" data-testid="lens" />
+      ) : edge === 'group' ? (
+        <GlassGroup spacing={40} material="macos.dock" className="edge-group" data-testid="group">
+          <div data-glass-shape className="edge-lens" />
+        </GlassGroup>
+      ) : (
+        <>
+          <Slider label="Level" value={level} min={0} max={100} onChange={setLevel} />
+          <Toggle label="Switch" checked={on} onChange={setOn} />
+        </>
+      )}
     </div>
   )
 }
