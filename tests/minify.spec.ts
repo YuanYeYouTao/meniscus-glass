@@ -26,7 +26,8 @@ import { traced } from './helpers.js'
  *      levels of green below the face: the fringe there is short of blue and green), or anything
  *      is drawn outside it;
  *   6. disposing leaves something behind: the page does not hold the same elements as before, or
- *      the element's own style is not what it was;
+ *      the element's own style is not what it was; or a pressed glass given a strength below nothing, then
+ *      nothing (a spring past its rest, then at rest), is still marked `data-refracting`;
  *   7. the glass takes the pointer: the point in its middle does not hit the element;
  *   8. a layout shift leaves the glass behind: over a flat grey, once an element in flow is moved
  *      70pt down by the box before it growing, or an absolutely placed one 100pt across by its
@@ -261,6 +262,29 @@ test('6. disposing leaves the page and the element as they were', async ({ page 
   })
   evidence.dispose = read
   expect(read.after).toEqual(read.before)
+})
+
+test('6. a strength that dips below nothing still lets a pressed glass go quiet', async ({
+  page,
+}) => {
+  await open(page, { w: 142, h: 44, r: 22 })
+  const left = await page.evaluate(async () => {
+    const { attachGlass } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    const element = document.createElement('div')
+    element.dataset.glass = ''
+    element.style.cssText = 'left:400px;top:400px;width:142px;height:44px;border-radius:22px'
+    document.body.append(element)
+    const glass = attachGlass(element, { material: 'ios.lockSheet', dynamic: true })
+    glass.setStrength(1)
+    while (element.dataset.refracting !== 'true') await new Promise(requestAnimationFrame)
+    // A spring past its rest (the lock sheet's, #13), then at rest.
+    glass.setStrength(-0.004)
+    glass.setStrength(0)
+    for (let k = 0; k < 3; k++) await new Promise(requestAnimationFrame)
+    return element.dataset.refracting
+  })
+  expect(left, 'data-refracting once at rest').toBeUndefined()
 })
 
 test('7. the point in its middle hits the element', async ({ page }) => {

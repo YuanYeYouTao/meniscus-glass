@@ -293,9 +293,10 @@ export function tableRim(
     const low = Math.floor(row),
       high = Math.min(last, low + 1),
       t = row - low
-    return [0, 1].map(
-      (k) => rows[low]![column]![k]! * (1 - t) + rows[high]![column]![k]! * t,
-    ) as [number, number]
+    return [0, 1].map((k) => rows[low]![column]![k]! * (1 - t) + rows[high]![column]![k]! * t) as [
+      number,
+      number,
+    ]
   }
   if (depth < band) return { mix: at(0)[0], add: at(0)[1] }
   const d = table.depths[0]! + (depth - band) / tail

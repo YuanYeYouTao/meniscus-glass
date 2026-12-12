@@ -98,7 +98,7 @@ export const materialOfOptions = (options: AttachOptions): Material =>
 export function attachGlass(element: HTMLElement, options: AttachOptions): Glass {
   const dynamic = !!options.dynamic,
     material = materialOfOptions(options)
-  let strength = options.strength ?? (dynamic ? 0 : 1),
+  let strength = Math.max(0, options.strength ?? (dynamic ? 0 : 1)),
     current: Lens | undefined,
     filter: GlassFilter | undefined,
     filled: Themed<Tone> | undefined,

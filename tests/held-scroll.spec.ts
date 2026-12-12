@@ -47,14 +47,21 @@ for (const scroller of ['own', 'page'] as const)
       const thumb = thumbOf(page, control),
         rest = await box(thumb)
       await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 2)
+      // Frames read so far: each stretch (before the press, held, let go) must add some.
+      const read = () =>
+        page.evaluate(() => (window as unknown as { scrolls: string[] }).scrolls.length)
+      const before = await read()
       await page.mouse.down()
       await expect(thumb).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
       await page.waitForTimeout(900)
+      const held = await read()
       await page.mouse.up()
       await expect(thumb).not.toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
       await page.waitForTimeout(300)
       const frames = await page.evaluate(() => (window as unknown as { scrolls: string[] }).scrolls)
-      expect(frames.length, 'frames read').toBeGreaterThan(30)
+      expect(before, 'frames read before the press').toBeGreaterThan(0)
+      expect(held, 'frames read while held').toBeGreaterThan(before)
+      expect(frames.length, 'frames read once let go').toBeGreaterThan(held)
       expect([...new Set(frames)], 'how far it scrolls across and down, each frame').toEqual([
         '0, 0',
       ])

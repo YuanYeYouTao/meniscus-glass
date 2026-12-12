@@ -216,9 +216,10 @@ export function rimShade(
         Math.round(128 + lit.add * coverage),
       ] as const
     }
-    // The point's own half (ry > 0: its bottom) and its mirror's across the middle line.
+    // The point's own half (ry > 0: its bottom) and its mirror's across the middle line; a
+    // normal that lies level (a straight side) takes the top's rows in both, as fuse.ts does.
     const own = shade(ry > 0),
-      mirror = table.below ? shade(ry <= 0) : own
+      mirror = table.below ? shade(ry < 0) : own
     blue = [own[0], own[0], mirror[0], mirror[0]]
     alpha = [own[1], own[1], mirror[1], mirror[1]]
   } else if (rim && rim.mode !== 'table') {
