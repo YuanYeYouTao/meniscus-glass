@@ -472,11 +472,10 @@ test('2. an iOS glass capsule is drawn to iOS’s outline: its glass, its lines,
     r = 60
   await glassAt(page, 'bare', box, { outside: false })
   await glassAt(page, 'lined', { ...box, y: 260 })
-  await page.waitForTimeout(300)
   const { gap, inside } = shoulderPixels(box.width, box.height, r)
   const corner = { x: box.x, y: box.y, width: r * 1.6, height: r }
-  const bare = await greens(page, corner),
-    lined = await greens(page, { ...corner, y: 260 })
+  const bare = await settled(page, corner),
+    lined = await settled(page, { ...corner, y: 260 })
   const read = (rows: number[][], points: [number, number][]) =>
     points.map(([i, j]) => rows[j]![i]!)
   const shown = {
@@ -504,18 +503,56 @@ test('2. an iOS glass capsule is drawn to iOS’s outline: its glass, its lines,
 })
 
 test('2. a button’s capsule is iOS’s, its press and its light too', async ({ page }) => {
-  await open(page, 'buttons', { platform: 'ios' })
+  // Pressed and dragged, its glow lies within iOS's outline: past it, along the shoulder, the page
+  // shows as it does with the pointer over the button at rest; within it, the glow lights the
+  // glass. Motion reduced, the held button keeps its size and place; made large, the outline lies
+  // a device pixel and more within the arc along its shoulder.
+  await fixture(page)
   const button = page.getByRole('button', { name: 'Capsule' })
   await expect(button).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+  await button.evaluate((element) =>
+    Object.assign(element.style, {
+      position: 'fixed',
+      left: '40px',
+      top: '60px',
+      width: '400px',
+      maxWidth: 'none',
+      height: '120px',
+      minHeight: '120px',
+      margin: '0',
+      zIndex: '1001',
+    }),
+  )
+  await expect(button).toHaveCSS('border-shape', / 120 /)
   const drawn = await button.evaluate((element) => ({
     shape: getComputedStyle(element).getPropertyValue('border-shape'),
     press: getComputedStyle(element, '::after').getPropertyValue('border-shape'),
     width: element.getBoundingClientRect().width,
     height: element.getBoundingClientRect().height,
   }))
-  evidence.button = drawn
+  const r = drawn.height / 2,
+    corner = { x: 40, y: 60, width: r * 1.6, height: r },
+    { gap, inside } = shoulderPixels(drawn.width, drawn.height, r),
+    from = { x: 40 + r, y: 60 + r },
+    to = { x: 40 + r - 4, y: 60 + r - 6 }
+  await page.mouse.move(to.x, to.y)
+  const hovered = await settled(page, corner)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 4 })
+  const held = await settled(page, corner)
+  const glow = await button.evaluate((element) => element.style.getPropertyValue('--hp'))
+  await page.mouse.up()
+  const read = (rows: number[][], points: [number, number][]) =>
+    points.map(([i, j]) => rows[j]![i]!)
+  const lit = read(held, inside).map((level, k) => level - read(hovered, inside)[k]!)
+  evidence.button = { ...drawn, glow, gap: gap.length, lit }
   expect(drawn.shape).toMatch(/^path\(/)
   expect(drawn.press).toBe(drawn.shape)
+  expect(Number(glow)).toBeGreaterThan(0.5)
+  expect(gap.length).toBeGreaterThan(20)
+  expect(read(held, gap)).toEqual(read(hovered, gap))
+  expect(lit.reduce((sum, level) => sum + level, 0) / lit.length).toBeGreaterThan(3)
 })
 
 test('2. its lines lie down its sides, not over its shoulders', async ({ page }) => {
@@ -526,10 +563,9 @@ test('2. its lines lie down its sides, not over its shoulders', async ({ page })
     r = 60
   await glassAt(page, 'bare', box, { outside: false })
   await glassAt(page, 'lined', { ...box, y: 260 })
-  await page.waitForTimeout(300)
   const corner = { x: box.x, y: box.y, width: r * 1.6, height: r }
-  const bare = await greens(page, corner),
-    lined = await greens(page, { ...corner, y: 260 })
+  const bare = await settled(page, corner),
+    lined = await settled(page, { ...corner, y: 260 })
   const read: number[][] = []
   for (let i = Math.ceil(0.9 * r * 3); i < r * 1.5 * 3; i++) {
     const top = topAt(box.width, box.height, r, (i + 0.5) / 3) * 3,
@@ -669,12 +705,11 @@ test('3. an iOS glass circle is drawn as it was', async ({ page }) => {
   const box = { x: 40, y: 60, width: 120, height: 120 }
   await glassAt(page, 'circle', box)
   await glassAt(page, 'round', { ...box, x: 240 }, { corner: false })
-  await page.waitForTimeout(300)
   const shape = await page.evaluate(() =>
     getComputedStyle(document.getElementById('circle')!).getPropertyValue('border-shape'),
   )
-  const circle = await greens(page, box),
-    round = await greens(page, { ...box, x: 240 })
+  const circle = await settled(page, box),
+    round = await settled(page, { ...box, x: 240 })
   let differing = 0
   circle.forEach((row, j) => row.forEach((level, i) => (differing += +(level !== round[j]![i]))))
   evidence.circle = { shape, differing }
@@ -795,11 +830,10 @@ test('5. a capsule made longer or shorter takes the outline of its new size', as
         element.style.getPropertyValue('border-shape').includes(` ${width} `)
       )
     }, width)
-    await page.waitForTimeout(200)
     const { gap, inside } = shoulderPixels(width, box.height, r),
       // The top-right shoulder, read mirrored.
       right = { x: box.x + width - r * 1.6, y: box.y, width: r * 1.6, height: r },
-      rows = (await greens(page, right)).map((row) => row.reverse()),
+      rows = (await settled(page, right)).map((row) => row.reverse()),
       path = await page.evaluate(() =>
         document.getElementById('sized')!.style.getPropertyValue('border-shape'),
       )
