@@ -151,7 +151,8 @@ function makeOutline(hx: number, hy: number, radius: number, corner: Corner): Ou
   // the side's as hy does; read in from the corner's sides, (u, v) lies at (hx − u·r, hy − v·r).
   const top = halfAt(across),
     side = halfAt(down)
-  const place = ([u, v]: Point): Point => [hx - u * r, hy - v * r]
+  // A side with no straight stretch ends on its middle line: held there, not a rounding past it.
+  const place = ([u, v]: Point): Point => [Math.max(0, hx - u * r), Math.max(0, hy - v * r)]
   const pieces: Piece[] = [
     ...top
       .slice()
@@ -159,7 +160,7 @@ function makeOutline(hx: number, hy: number, radius: number, corner: Corner): Ou
       .map((piece) => piece.map(place).reverse() as unknown as Piece),
     ...side.map((piece) => piece.map(([u, v]) => place([v, u])) as unknown as Piece),
   ]
-  const bends = [top.at(-1)![3][0] * r, side.at(-1)![3][0] * r] as const
+  const bends = [Math.min(hx, top.at(-1)![3][0] * r), Math.min(hy, side.at(-1)![3][0] * r)] as const
   /*
    * Where the distance is read: the top's straight part, each cubic `steps` chords, the side's
    * straight part; each run of points one chunk, with the circle that holds it (no point of it
@@ -223,11 +224,14 @@ function makeOutline(hx: number, hy: number, radius: number, corner: Corner): Ou
     centresY[c] = cy
     reaches[c] = reachOf
   }
-  let lastChunk = 0,
-    best = Infinity,
+  // The nearest segment yet (its square distance, its index, how far along it), and each chunk's
+  // least distance from the point read now: written afresh for each point.
+  let best = Infinity,
     at = 0,
     along = 0
-  // The nearest of a chunk's segments to (px, py), if nearer than the nearest yet.
+  const bounds = new Float64Array(count)
+  // The nearest of a chunk's segments to (px, py), if nearer than the nearest yet; of two as near,
+  // the first, whichever chunk is read first.
   const read = (c: number, px: number, py: number) => {
     for (let k = firsts[c]!; k < lasts[c]!; k++) {
       const ax = xs[k]!,
@@ -241,7 +245,7 @@ function makeOutline(hx: number, hy: number, radius: number, corner: Corner): Ou
         dx = px - ax - t * ex,
         dy = py - ay - t * ey,
         d = dx * dx + dy * dy
-      if (d < best) {
+      if (d < best || (d === best && k < at)) {
         best = d
         at = k
         along = t
@@ -260,23 +264,23 @@ function makeOutline(hx: number, hy: number, radius: number, corner: Corner): Ou
     if (near[0] < -(inside + gap) || near[0] > outside) return near
     const px = Math.abs(x),
       py = Math.abs(y)
+    // The chunk whose circle lies nearest is read first; then each other that may hold a segment
+    // as near as the nearest yet.
+    let first = 0
+    for (let c = 0; c < count; c++) {
+      const dx = px - centresX[c]!,
+        dy = py - centresY[c]!
+      bounds[c] = Math.sqrt(dx * dx + dy * dy) - reaches[c]!
+      if (bounds[c]! < bounds[first]!) first = c
+    }
     best = Infinity
     at = 0
     along = 0
-    read(lastChunk, px, py)
-    let nearest = lastChunk
-    // A chunk none of whose points lies nearer than the nearest yet is passed over.
+    read(first, px, py)
     for (let c = 0; c < count; c++) {
-      if (c === lastChunk) continue
-      const dx = px - centresX[c]!,
-        dy = py - centresY[c]!,
-        bound = Math.sqrt(dx * dx + dy * dy) - reaches[c]!
-      if (bound > 0 && bound * bound >= best) continue
-      const before = best
-      read(c, px, py)
-      if (best < before) nearest = c
+      const bound = bounds[c]!
+      if (c !== first && !(bound > 0 && bound * bound > best)) read(c, px, py)
     }
-    lastChunk = nearest
     const ex = xs[at + 1]! - xs[at]!,
       ey = ys[at + 1]! - ys[at]!,
       // Outside where the point lies to the left of the run, as it goes from the top to the side.
