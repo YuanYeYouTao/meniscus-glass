@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { chromium, expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import type { Material } from '../src/material.js'
 import { cornerOf, outline, reach } from '../src/outline.js'
@@ -828,6 +828,39 @@ const ownStyle = (page: Page, id: string) =>
       ]),
     )
   }, id)
+
+test('5. on a screen laid out in its own pixels, a third of a point past a whole one is kept', async ({
+  baseURL,
+}) => {
+  // Chromium at the screen's own ratio (not emulating one) lays the page out, and a backdrop
+  // filter over it, in device pixels: a capsule 50⅓ tall is 151 of them, its glass and its path.
+  const browser = await chromium.launch({ args: ['--force-device-scale-factor=3'] })
+  try {
+    const page = await browser.newPage({ baseURL, viewport: null, deviceScaleFactor: undefined })
+    await fixture(page)
+    const box = { x: 40, y: 60, width: 91, height: 50 + 1 / 3 }
+    await glassAt(page, 'device', box, { outside: false })
+    const ys = (
+        await page.evaluate(() =>
+          document.getElementById('device')!.style.getPropertyValue('border-shape'),
+        )
+      )
+        .match(/-?[\d.]+/g)!
+        .map(Number)
+        .filter((_, n) => n % 2 === 1),
+      rows = await settled(page, { x: 100, y: 50, width: 1, height: 70 }),
+      face = rows.filter(([level]) => Math.abs(level! - 128) > 1).length
+    evidence.devicePixels = {
+      ratio: await page.evaluate(() => devicePixelRatio),
+      down: Math.max(...ys),
+      face,
+    }
+    expect(Math.max(...ys)).toBeCloseTo(50 + 1 / 3, 3)
+    expect(face).toBe(151)
+  } finally {
+    await browser.close()
+  }
+})
 
 test('5. resized, a capsule shows its old size until its new maps are decoded, then all of the new', async ({
   page,
