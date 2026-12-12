@@ -1258,3 +1258,44 @@ test('7. with the host’s seal on, glass cut to its outline keeps the outline�
   evidence.sealed = read
   expect(read).toEqual({ capsule: 0, group: 0 })
 })
+
+test('7. with the host’s seal on, glass filled with a tone that leaves it part covered is whole', async ({
+  page,
+}) => {
+  // A Mac pane (with no outline of its own) and a capsule (cut to its outline), each filled with a
+  // tone whose sums leave it part covered (no curve, no gain), over stripes: with the seal the host
+  // sets over the window's frost, nothing of the stripes shows through either's face.
+  await fixture(page)
+  await page.evaluate(() => {
+    const { attachGlass } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    const ground = document.createElement('div')
+    ground.style.cssText =
+      'position:fixed;inset:0;z-index:1000;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)'
+    document.body.append(ground)
+    for (const [id, material, top, height] of [
+      ['pane', 'macos.pane', 60, 100],
+      ['capsule', 'ios.app.button', 200, 60],
+    ] as const) {
+      const element = document.createElement('div')
+      element.id = id
+      element.dataset.glass = ''
+      element.style.cssText = `position:fixed;z-index:1001;left:40px;top:${top}px;width:200px;height:${height}px;border-radius:${Math.min(30, height / 2)}px;backdrop-filter:var(--glass-regular)`
+      document.body.append(element)
+      attachGlass(element, { material }).fill({ curve: [0, 0], gain: 0 })
+    }
+    document.documentElement.style.setProperty('--seal', 'url(#meniscus-seal)')
+  })
+  await refracting(page, 'pane', 'capsule')
+  const faces = {
+    pane: { x: 70, y: 80, width: 140, height: 60 },
+    capsule: { x: 80, y: 215, width: 120, height: 30 },
+  }
+  const spread: Record<string, number> = {}
+  for (const [name, box] of Object.entries(faces)) {
+    const levels = (await settled(page, box)).flat()
+    spread[name] = Math.max(...levels) - Math.min(...levels)
+  }
+  evidence.sealedTone = spread
+  expect(spread).toEqual({ pane: 0, capsule: 0 })
+})
