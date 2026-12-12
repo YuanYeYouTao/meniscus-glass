@@ -411,11 +411,13 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     if (!w || !h) return
     // A pane growing out of a button has a far larger corner mid-flight, an ellipse's: until it
     // lands it is round, its maps taking the corner it grows into, so it bends from its first
-    // frame; landed (or stopped), its corners are read again.
+    // frame; landed (or stopped), its corners are read again. One that has landed and is held
+    // there is read as it is.
     const growing = element
         .getAnimations()
         .find(
           (animation) =>
+            animation.playState !== 'finished' &&
             animation.effect instanceof KeyframeEffect &&
             'borderRadius' in (animation.effect.getKeyframes().at(-1) ?? {}),
         ),
