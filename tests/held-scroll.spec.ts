@@ -13,11 +13,12 @@ import { open, pixel } from './helpers.js'
  *      until it has settled after it is let go, the scroller scrolls past its own width or height;
  *   2. the shadow is cut at the control's box: over grey 128 on the `chosen` case, below a held
  *      switch or slider and its lens nothing is more than 3 levels darker than the grey;
- *   3. a plated glass gives the scroller something to scroll: at some frame from the page's load
- *      until it has been glass for a while, the scroller scrolls past its own width or height;
+ *   3. a plated glass gives the scroller something to scroll: at some frame from the scroller's
+ *      mounting until it has been glass for 30 frames, the scroller scrolls past its own width or
+ *      height;
  *   4. a segmented control leaves the baseline of the text beside it (the `inline` case: in a line
  *      of text and in a row lined up by baseline, the text the size of its labels), at rest or
- *      held: the foot of a label's glyphs and of the text's differ.
+ *      either of them held: the foot of a label's glyphs and of the text's differ.
  */
 const box = async (locator: Locator) => (await locator.boundingBox())!
 const thumbOf = (page: Page, control: 'switch' | 'slider' | 'segmented control') =>
@@ -29,9 +30,10 @@ const thumbOf = (page: Page, control: 'switch' | 'slider' | 'segmented control')
       ? page.getByRole('slider', { name: 'Level' }).locator('.meniscus-glass-slider-thumb')
       : page.getByRole('tablist', { name: 'View' }).locator('.meniscus-glass-segment-thumb')
 
-// How far the scroller scrolls across and down, read each frame from now on.
-const record = (page: Page, scroller: 'own' | 'page') =>
-  page.evaluate((own) => {
+// How far the scroller scrolls across and down, read each frame from once it is mounted on.
+const record = async (page: Page, scroller: 'own' | 'page') => {
+  await page.getByTestId('scroller').waitFor()
+  await page.evaluate((own) => {
     const element = own
       ? document.querySelector<HTMLElement>('[data-testid="scroller"]')!
       : document.scrollingElement!
@@ -45,6 +47,7 @@ const record = (page: Page, scroller: 'own' | 'page') =>
     }
     read()
   }, scroller === 'own')
+}
 const recorded = (page: Page) =>
   page.evaluate(() => (window as unknown as { scrolls: string[] }).scrolls)
 
@@ -94,9 +97,12 @@ for (const scroller of ['own', 'page'] as const)
       await expect(page.getByTestId(glass)).toHaveAttribute('data-refracting', 'true', {
         timeout: 5000,
       })
-      await page.waitForTimeout(600)
+      // 30 frames once it is glass, however far apart they come.
+      const ready = (await recorded(page)).length
+      await expect
+        .poll(async () => (await recorded(page)).length, { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(ready + 30)
       const frames = await recorded(page)
-      expect(frames.length, 'frames read').toBeGreaterThan(10)
       expect([...new Set(frames)], 'how far it scrolls across and down, each frame').toEqual([
         '0, 0',
       ])
@@ -151,14 +157,17 @@ for (const platform of ['ios', 'macos'] as const)
         }),
       )
     expect(await feet(), 'at rest').toEqual(['line: 0', 'row: 0'])
-    const thumb = page
-        .getByRole('tablist', { name: 'In row' })
-        .locator('.meniscus-glass-segment-thumb'),
-      rest = await box(thumb)
-    await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 2)
-    await page.mouse.down()
-    await expect(thumb).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
-    await page.waitForTimeout(600)
-    expect(await feet(), 'held').toEqual(['line: 0', 'row: 0'])
-    await page.mouse.up()
+    for (const held of ['In line', 'In row']) {
+      const thumb = page
+          .getByRole('tablist', { name: held })
+          .locator('.meniscus-glass-segment-thumb'),
+        rest = await box(thumb)
+      await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 2)
+      await page.mouse.down()
+      await expect(thumb).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+      await page.waitForTimeout(600)
+      expect(await feet(), `${held} held`).toEqual(['line: 0', 'row: 0'])
+      await page.mouse.up()
+      await expect(thumb).not.toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+    }
   })
