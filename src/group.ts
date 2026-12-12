@@ -148,7 +148,7 @@ export function attachGlassGroup(group: HTMLElement, options: GroupOptions): Gla
       if (!live || playing || wanted !== fused) return
       show(fused, next)
       plate.style.setProperty('--refract', `url(#${filter.id})`)
-      plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id}) var(--seal,)`
+      plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id})`
       group.dataset.refracting = 'true'
     })
   }

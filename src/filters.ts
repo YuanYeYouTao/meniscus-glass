@@ -67,10 +67,11 @@ export function installGlassFilters() {
   /*
    * A backdrop filter draws its result over what lies beneath rather than in its place. Over a
    * solid page the two cannot be told apart; over the window's frost the blurred backdrop is
-   * itself half clear, and the sharp content shows through it. Every backdrop filter therefore
-   * ends in this seal (`--seal`, which the host sets only while the window's frost is on):
+   * itself half clear, and the sharp content shows through it. A backdrop filter therefore ends
+   * in this seal (`--seal`, which the host sets only while the window's frost is on):
    * whatever has any cover becomes opaque, and what is wholly clear stays clear, so the system's
-   * own frost still shows where nothing is drawn.
+   * own frost still shows where nothing is drawn. A glass filter does as much itself (chain.ts:
+   * `cover`), and is not sealed again: the edge it cuts to an outline is part covered.
    */
   {
     const filter = primitive('filter', { id: 'meniscus-seal' }),

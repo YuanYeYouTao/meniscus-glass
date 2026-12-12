@@ -22,9 +22,10 @@
 /*
  * The glass tiers, the Dock's glass (dock.ts). They are declared on each pane, so the lens each
  * pane was given (`--refract`, set by attachGlass, which also gives it the Dock's colour and rim)
- * is its own; glass with no filter of its own takes the colour alone (`--glass-native`). Every one
- * ends in the seal (`--seal`, which the host sets to `url(#meniscus-seal)` while the window
- * behind the page is the system's own translucent material).
+ * is its own; glass with no filter of its own takes the colour alone (`--glass-native`), and then
+ * the seal (`--seal`, which the host sets to `url(#meniscus-seal)` while the window behind the
+ * page is the system's own translucent material). A filter of its own seals the glass itself
+ * (chain.ts), and cuts its outline's edge part covered, which the seal would make whole.
  *   regular: sidebars, toolbars, a composer and cards: blurred a little, then bent.
  *   sheet: the same glass for panes that open over the page (dialogs, a palette, menus), blurred
  *     until the page's text beneath cannot be read through their own.
@@ -38,9 +39,9 @@
   --glass-native: url(#meniscus-glass-tone-dark);
 }
 [data-glass] {
-  --glass-regular: blur(var(--glass-blur)) var(--refract, var(--glass-native)) var(--seal,);
-  --glass-sheet: blur(32px) var(--refract, var(--glass-native)) var(--seal,);
-  --glass-lens: blur(0.4px) var(--refract,) var(--seal,);
+  --glass-regular: blur(var(--glass-blur)) var(--refract, var(--glass-native) var(--seal,));
+  --glass-sheet: blur(32px) var(--refract, var(--glass-native) var(--seal,));
+  --glass-lens: blur(0.4px) var(--refract, var(--seal,));
 }
 /*
  * What a material draws outside its shape (a hairline, a shadow below: material.ts `outside`),

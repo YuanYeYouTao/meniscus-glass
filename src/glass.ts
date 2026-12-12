@@ -507,7 +507,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       }
       if (plate) {
         element.style.backdropFilter = 'none'
-        plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${drawn.id}) var(--seal,)`
+        plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${drawn.id})`
       }
       // While it bends in, the rising spring alone sets its strength.
       if (!rising && mine) bend(strength)
