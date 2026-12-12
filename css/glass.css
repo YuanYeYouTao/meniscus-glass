@@ -77,6 +77,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  border-shape: inherit;
   padding: var(--line);
   pointer-events: none;
   background: var(--rim-light);
@@ -94,12 +95,13 @@
 }
 /* A pressed control glows where it is held (usePress): laid over it, not blended. A blend makes the
    nearest stacking context an isolated group drawn apart, and any glass in it then reads an empty
-   backdrop instead of the window. */
+   backdrop instead of the window. Its shape the control's, a continuous outline's too (glass.ts). */
 [data-press]::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  border-shape: inherit;
   pointer-events: none;
   opacity: var(--hp, 0);
   background: radial-gradient(circle at var(--hx, 50%) var(--hy, 50%), var(--hl), transparent 72%);

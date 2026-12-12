@@ -9,6 +9,7 @@ import {
   type Rim,
   type RimTable,
 } from './material.js'
+import { outline, type Corner } from './outline.js'
 
 /*
  * The lens (material.ts: Bend): the bend always samples from further inside, along the inward
@@ -112,8 +113,10 @@ export interface Lens extends LensMap {
    */
   pad: number
   /**
-   * Where a group's glass is (images laid as the maps' pieces are, their alpha the coverage): the
-   * plate is cut to it.
+   * Where the glass is (images laid as the maps' pieces are, their alpha the coverage), which its
+   * filter cuts it to: a group's (its plate's) or a continuous corner's (the element's backdrop
+   * filter is not cut to the path it is drawn to: outline.ts). A round corner's covers all of the
+   * glass, which the element's own corner cuts.
    */
   cut?: LensMap
   /**
@@ -130,18 +133,29 @@ const lenses = new Map<string, Lens>(),
 // whatever its rim, one every screen's colours hold.
 export const mixRest = 0.25
 // What a material's maps are painted from (here and fuse.ts), written once: its bend, its colours'
-// parting and its whole rim.
+// parting, its whole rim and how its corners turn.
 const keys = new WeakMap<Material, string>()
 export const materialKey = (material: Material) => {
   let key = keys.get(material)
   if (key === undefined) {
-    key = JSON.stringify([material.bend, material.dispersion, material.rim])
+    key = JSON.stringify([material.bend, material.dispersion, material.rim, material.corner])
     keys.set(material, key)
   }
   return key
 }
 // A material with neither bend nor rim (a scrim) has no map.
 const none: Lens = { pieces: [], span: 0, band: 0, pad: 0, decoded: Promise.resolve() }
+// A cut that covers all of the glass: one opaque pixel, laid over it whole.
+let opaquePixel: string | undefined
+const coversAll = (): LensMap => {
+  if (!opaquePixel) {
+    const { map, context, image } = mapCanvas(1, 1, [255, 255, 255, 255])
+    context.putImageData(image, 0, 0)
+    opaquePixel = map.toDataURL()
+  }
+  const all = { offset: 0, length: null, end: false }
+  return { pieces: [{ href: opaquePixel, x: all, y: all }], span: 0 }
+}
 
 /** A map's canvas, `width` by `height` device pixels, each `fill` to begin with. */
 export function mapCanvas(width: number, height: number, fill: readonly number[]) {
@@ -258,10 +272,12 @@ export function lens(
   material: Material,
   look: 'light' | 'dark',
   space: string | undefined,
+  corner: Corner = 'round',
 ): Lens {
   const bend = material.bend,
     rim = rimDrawn(material, width, height) ? material.rim : undefined
-  if (!bend && !rim) return none
+  // A continuous corner's glass is still cut to its outline (Lens.cut).
+  if (!bend && !rim && corner === 'round') return none
   const scale = Math.min(3, Math.max(2, Math.ceil(devicePixelRatio))),
     half = Math.min(width, height) / 2,
     shape = bend && profile(bend.profile),
@@ -284,24 +300,28 @@ export function lens(
       ? widths!.band + (table.fade - table.depths[0]!) * widths!.tail
       : (rim as { radial: readonly (readonly [number, number])[] }).radial.at(-1)![0]
   const depth = Math.max(reach + 2, rimReach + 1 / scale)
-  // The rounder shape whose normal the bend follows near a corner.
+  // The rounder shape whose normal the bend follows near a corner; and how far along each side the
+  // corners bend it (a continuous corner's further than its radius), past which the map stretches.
   const turned = Math.min(
       radius * (bend?.corner?.extent ?? bend?.turn ?? 1),
       width / 2,
       height / 2,
     ),
-    border = Math.ceil(Math.max(turned + 2, depth)),
-    tile = 2 * border + 1
+    own = outline(width, height, radius, corner),
+    borders = own.bends.map((bent) =>
+      Math.ceil(Math.max((own.round ? turned : Math.max(turned, bent)) + 2, depth)),
+    ),
+    tiles = borders.map((border) => 2 * border + 1)
   const whole = magnification !== undefined,
-    across = !whole && width > tile,
-    down = !whole && height > tile
-  const w = across ? tile : width,
-    h = down ? tile : height
+    across = !whole && width > tiles[0]!,
+    down = !whole && height > tiles[1]!
+  const w = across ? tiles[0]! : width,
+    h = down ? tiles[1]! : height
   // A tile serves glass of any length along it, cut the same way (a glass as long as its tile is
   // one piece); a bend toward the middle, the colours' too, also needs its short side.
   const laws = [bend?.profile, material.dispersion?.red, material.dispersion?.blue],
     sized = laws.some((law) => law?.law === 'middle' || law?.law === 'sized') ? `/${half}` : ''
-  const key = `${w}/${h}/${across}/${down}/${radius}/${scale}/${space}/${look}/${!!rim}/${widths?.band}/${widths?.tail}${sized}/${materialKey(material)}`
+  const key = `${w}/${h}/${across}/${down}/${radius}/${corner}/${scale}/${space}/${look}/${!!rim}/${widths?.band}/${widths?.tail}${sized}/${materialKey(material)}`
   const cached = lenses.get(key)
   if (cached) {
     // Most recently used last: the least recently used leaves first.
@@ -311,7 +331,9 @@ export function lens(
   }
   const hx = w / 2,
     hy = h / 2,
-    values = mapValues(space)
+    values = mapValues(space),
+    // The tile's own outline: the glass's along each side, its corners whole.
+    contour = outline(w, h, radius, corner)
   // The outward normal of a rounded rectangle with corners `corner`: straight off a side, or off
   // a corner's centre.
   const normal = (x: number, y: number, corner: number) => {
@@ -335,6 +357,9 @@ export function lens(
           (squarer.power - 2) *
             Math.max(0, Math.min(1, (turned / radius - 1) / (squarer.extent - 1)))
         : 2
+  // How far outside the outline a point lies and the outline's outward normal there, read exactly
+  // where it may be painted.
+  const field = (x: number, y: number) => contour.field(x, y, depth + 1, 2)
   const inward = (x: number, y: number, distance: number) => {
     if (!squarer) return [-distance, ...normal(x, y, turned)] as const
     const [far, nx, ny] = squarerCorner(x, y, hx, hy, turned, norm)
@@ -353,7 +378,7 @@ export function lens(
   if (whole)
     for (let y = 0; y <= hy; y += 1 / scale)
       for (let x = 0; x <= hx; x += 1 / scale) {
-        const distance = roundedDistance(x, y, hx, hy, radius)
+        const [distance] = field(x, y)
         if (distance > 0) continue
         const [deep, nx, ny] = inward(x, y, distance),
           bent = shape ? shape.bend(deep, radius, half) : 0
@@ -415,19 +440,28 @@ export function lens(
       : []),
   ]
   const { image } = maps[0]!,
-    write = writer(values)
+    write = writer(values),
+    // A continuous corner's coverage, which the filter cuts the glass to.
+    covered = contour.round ? undefined : canvas([255, 255, 255, 255])
   for (let j = 0; j < image.height / 2; j++)
     for (let i = 0; i < image.width / 2; i++) {
       const x = (i + 0.5) / scale - pad - hx,
         y = (j + 0.5) / scale - pad - hy,
-        distance = roundedDistance(x, y, hx, hy, radius)
+        [distance, rx, ry] = field(x, y),
+        coverage = Math.max(0, Math.min(1, 0.5 - distance * scale))
+      if (covered && coverage < 1)
+        for (const [col, row] of [
+          [i, j],
+          [image.width - i - 1, j],
+          [i, image.height - j - 1],
+          [image.width - i - 1, image.height - j - 1],
+        ] as const)
+          covered.image.data[(row * image.width + col) * 4 + 3] = Math.round(255 * coverage)
       if (whole ? distance > 2 : distance > 1 / scale) continue
       const [deep, nx, ny] = inward(x, y, distance)
       // Past the band by the shape's own depth and by the bend's: the face.
       if (!whole && -distance > depth && deep > depth) continue
       const bent = shape ? shape.bend(deep, radius, half) : 0
-      const [rx, ry] = normal(x, y, radius),
-        coverage = Math.max(0, Math.min(1, 0.5 - distance * scale))
       const right = image.width - i - 1,
         bottom = image.height - j - 1
       const { blue, alpha } = rimShade(rim, table, widths, -distance, rx, ry, coverage)
@@ -455,7 +489,7 @@ export function lens(
     }
   // Each axis cut into its start, a middle one CSS pixel long that stretches along a straight
   // side, and its end; or kept whole where the glass is no longer than its tile.
-  const cuts = (sliced: boolean, size: number) =>
+  const cuts = (sliced: boolean, size: number, border: number) =>
     sliced
       ? ([
           [0, border * scale, { offset: 0, length: border, end: false }],
@@ -467,8 +501,8 @@ export function lens(
   const cut = ({ map, context, image, span }: (typeof maps)[number]): LensMap => {
     context.putImageData(image, 0, 0)
     const pieces: LensMap['pieces'] = []
-    for (const [sx, sw, x] of cuts(across, map.width))
-      for (const [sy, sh, y] of cuts(down, map.height)) {
+    for (const [sx, sw, x] of cuts(across, map.width, borders[0]!))
+      for (const [sy, sh, y] of cuts(down, map.height, borders[1]!)) {
         const piece = document.createElement('canvas')
         piece.width = sw
         piece.height = sh
@@ -477,10 +511,16 @@ export function lens(
       }
     return { pieces, span }
   }
-  const [main, red, blue] = maps.map(cut)
+  const [main, red, blue] = maps.map(cut),
+    coverage = covered
+      ? cut({ ...covered, span: 0, extra: undefined })
+      : corner === 'round'
+        ? undefined
+        : coversAll()
   const result: Lens = {
     ...main!,
     ...(red && blue && { red, blue }),
+    ...(coverage && { cut: coverage }),
     // Only pixels no deeper than `depth` are painted: along a side that deep, and within a corner's
     // square, which reaches the corner's radius in.
     // A squarer corner's depth runs short of the sides' along its diagonal, where what is no
@@ -494,7 +534,7 @@ export function lens(
         ),
     pad,
     decoded: decodedAll(
-      [main!, red, blue].flatMap((map) => (map?.pieces ?? []).map((piece) => piece.href)),
+      [main!, red, blue, coverage].flatMap((map) => (map?.pieces ?? []).map((piece) => piece.href)),
     ),
   }
   lenses.set(key, result)

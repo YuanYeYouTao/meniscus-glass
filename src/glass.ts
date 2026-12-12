@@ -14,10 +14,12 @@ import {
   rimDrawn,
   themed,
   type Material,
+  type Outside,
   type Themed,
   type Tone,
 } from './material.js'
 import { materialOf, materials, type GlassOptions, type MaterialId } from './materials.js'
+import { cornerOf, outline } from './outline.js'
 import { createPlate } from './plate.js'
 import { followPointer } from './rim-light.js'
 import { sampleSpring, springs } from './spring.js'
@@ -155,6 +157,45 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
    */
   const plated = material.bend?.magnification !== undefined,
     own = element.style.backdropFilter
+  /*
+   * A continuous corner (outline.ts) on glass that keeps its size (not one that grows from a press
+   * nor one on a plate): its filter cuts the glass to its outline, and while the glass is laid the
+   * element is drawn to that outline too (`border-shape`: its background, its shadows, the lines
+   * outside it, its focus ring). Chromium lays the glass on whole pixels but draws a path where the
+   * element lies, between them: the element is put on a layer of its own (`will-change:
+   * transform`), which is drawn on whole pixels too.
+   */
+  const turning = dynamic || plated ? 'round' : cornerOf(material),
+    shaped = turning === 'continuous' ? ('outline' as const) : undefined,
+    ownChange = element.style.getPropertyValue('will-change')
+  let drawnTo: string | undefined, outside: Outside | undefined
+  // What is drawn outside the shape (css/glass.css); a held control's, as it is pressed; along a
+  // continuous outline, its lines kept off its shallow stretches (outsideShadow).
+  const lineOutside = () => {
+    if (outside)
+      element.style.setProperty(
+        '--glass-outside',
+        outsideShadow(outside, dynamic, drawnTo ? 1 / devicePixelRatio : 0),
+      )
+  }
+  const drawTo = (path: string | undefined) => {
+    if (path === drawnTo) return
+    drawnTo = path
+    lineOutside()
+    if (path) {
+      element.style.setProperty('border-shape', `path("${path}")`)
+      const change = ownChange || getComputedStyle(element).willChange
+      if (!/\btransform\b/.test(change))
+        element.style.setProperty(
+          'will-change',
+          change === 'auto' ? 'transform' : `${change}, transform`,
+        )
+    } else {
+      element.style.removeProperty('border-shape')
+      if (ownChange) element.style.setProperty('will-change', ownChange)
+      else element.style.removeProperty('will-change')
+    }
+  }
   let plate: ReturnType<typeof createPlate> | undefined,
     made = { width: 0, height: 0 },
     corner = 0
@@ -175,7 +216,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   const take = (key: string) => {
     if (alone) {
       if (filter) return false
-      filter = glassFilter(material, bending)
+      filter = glassFilter(material, bending, shaped)
       if (light !== undefined) filter.setLight(light)
       return true
     }
@@ -184,7 +225,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     let entry = sharedFilters.get(key)
     const made = !entry
     if (!entry)
-      sharedFilters.set(key, (entry = { filter: glassFilter(material, bending), users: 0 }))
+      sharedFilters.set(key, (entry = { filter: glassFilter(material, bending, shaped), users: 0 }))
     entry.users++
     sharing = key
     filter = entry.filter
@@ -290,6 +331,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     element.style.removeProperty('--refract')
     element.style.removeProperty('--glass-blur')
     delete element.dataset.refracting
+    drawTo(undefined)
     if (!plate) return
     plate.plate.style.backdropFilter = 'none'
     element.style.backdropFilter = own
@@ -333,7 +375,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       made = first ?? { width: w, height: h }
       current = first
         ? lens(first.width, first.height, first.radius, material, look, space)
-        : lens(w, h, r, material, look, space)
+        : lens(w, h, r, material, look, space, turning)
       filter!.assemble(current)
       if (plated && !plate) {
         plate = createPlate(element, underlay)
@@ -358,13 +400,11 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     if (blur !== undefined)
       for (const node of [element, plate?.plate])
         node?.style.setProperty('--glass-blur', `${blur}px`)
-    // What is drawn outside the shape (css/glass.css); a held control's, as it is pressed.
-    if (material.outside)
-      element.style.setProperty(
-        '--glass-outside',
-        outsideShadow(themed(material.outside, look), dynamic),
-      )
+    outside = material.outside && themed(material.outside, look)
+    lineOutside()
     size = next
+    const path = shaped && outline(w, h, r, turning).path()
+    if (element.dataset.refracting) drawTo(path || undefined)
     const tone = filled ?? material.tone,
       drawn = filter!
     drawn.look(tone && themed(tone, look), space)
@@ -379,6 +419,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       if (opaque() || (dynamic && !strength)) return
       element.style.setProperty('--refract', `url(#${drawn.id})`)
       element.dataset.refracting = 'true'
+      drawTo(path || undefined)
       if (plate) {
         element.style.backdropFilter = 'none'
         plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${drawn.id}) var(--seal,)`

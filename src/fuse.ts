@@ -13,6 +13,7 @@ import {
   type LensMap,
 } from './lens.js'
 import { profile, rimDrawn, themed, type Material } from './material.js'
+import { cornerOf, outline, type Corner } from './outline.js'
 
 /** A member of a glass group: its box and its corner, in the group's coordinates (pt). */
 export interface Shape {
@@ -32,20 +33,24 @@ export interface Fused extends Lens {
   box: { x: number; y: number; width: number; height: number }
 }
 
-// A rounded rectangle's signed distance at (x, y) and its gradient: straight off a side, or off a
-// corner's centre, `corner` its corner (roundedDistance's field, with its normal).
-function rounded(x: number, y: number, shape: Shape, corner: number) {
-  const px = x - shape.x - shape.width / 2,
-    py = y - shape.y - shape.height / 2,
-    qx = Math.abs(px) - shape.width / 2 + corner,
-    qy = Math.abs(py) - shape.height / 2 + corner
-  if (qx > 0 && qy > 0) {
-    const length = Math.sqrt(qx * qx + qy * qy)
-    return [length - corner, (Math.sign(px) * qx) / length, (Math.sign(py) * qy) / length] as const
-  }
-  return qx > qy
-    ? ([qx - corner, Math.sign(px), 0] as const)
-    : ([qy - corner, 0, Math.sign(py)] as const)
+/*
+ * A member's signed distance at (x, y) and its gradient (outline.ts): its corners `corner` large,
+ * turning as its material's do, or round (the rounder shape its bend's normal follows); read
+ * exactly as far in as a member's glass is painted and as far out as another's field may join it,
+ * and past those the round corner's as large (a continuous corner lies within it).
+ */
+type Field = (x: number, y: number) => readonly [number, number, number]
+const fieldOf = (
+  shape: Shape,
+  corner: number,
+  turning: Corner,
+  inside: number,
+  outside: number,
+): Field => {
+  const own = outline(shape.width, shape.height, corner, turning),
+    cx = shape.x + shape.width / 2,
+    cy = shape.y + shape.height / 2
+  return (x, y) => own.field(x - cx, y - cy, inside, outside)
 }
 
 // Whether `a` is the larger of two members' numbers, the first of them that differs by more than
@@ -68,7 +73,7 @@ function join(
   x: number,
   y: number,
   shapes: readonly Shape[],
-  corners: readonly number[],
+  fields: readonly Field[],
   spacing: number,
 ) {
   let d = 0,
@@ -78,7 +83,7 @@ function join(
     short = 0,
     middle = 0
   shapes.forEach((shape, index) => {
-    const [a, ax, ay] = rounded(x, y, shape, corners[index]!),
+    const [a, ax, ay] = fields[index]!(x, y),
       size = Math.min(shape.width, shape.height)
     if (!index) {
       ;[d, gx, gy, radius, short, middle] = [a, ax, ay, shape.radius, size, size]
@@ -186,7 +191,11 @@ function paintFused(
       return Math.max(reach + 2, rimReach + 1 / scale)
     }),
   )
-  const corners = shapes.map((member) => member.radius),
+  // Each member's field, and the rounder shape's whose normal its bend follows (`turned`), as far
+  // out as another's may join it.
+  const fields = shapes.map((member) =>
+      fieldOf(member, member.radius, cornerOf(material), depth + 1, 1.25 * spacing + 2),
+    ),
     squarer = bend?.corner,
     turned = shapes.map((member) =>
       Math.min(
@@ -223,7 +232,7 @@ function paintFused(
           turned[index]!,
           norms[index]!,
         ),
-        away = rounded(x, y, member, corners[index]!)[0]
+        away = fields[index]!(x, y)[0]
       return { away, own: [away - far, nx, ny, Math.min(member.width, member.height)] as const }
     })
     const nearest = Math.min(...each.map(({ away }) => away))
@@ -249,6 +258,9 @@ function paintFused(
       lone: Math.max(...weights) / whole > 1 - 1e-9,
     }
   }
+  const rounder = shapes.map((member, index) =>
+    fieldOf(member, turned[index]!, 'round', Infinity, Infinity),
+  )
   const values = mapValues(space),
     neutral = (blue: number, alpha: number) => neutralOf(values, blue, alpha),
     write = writer(values),
@@ -284,7 +296,7 @@ function paintFused(
     for (let i = 0; i < image.width; i++) {
       const x = box.x + (i + 0.5) / scale,
         y = box.y + (j + 0.5) / scale,
-        field = join(x, y, shapes, corners, spacing),
+        field = join(x, y, shapes, fields, spacing),
         distance = field.d / Math.hypot(field.gx, field.gy),
         coverage = Math.max(0, Math.min(1, 0.5 - distance * scale))
       covered.image.data[(j * image.width + i) * 4 + 3] = Math.round(255 * coverage)
@@ -297,7 +309,7 @@ function paintFused(
         inside = own && own.lone && !Number.isFinite(distance) ? -field.d : -distance,
         deep = own ? inside + own.deeper : inside
       if (inside > depth && deep > depth) continue
-      const normal = own ? { gx: own.nx, gy: own.ny } : join(x, y, shapes, turned, spacing),
+      const normal = own ? { gx: own.nx, gy: own.ny } : join(x, y, shapes, rounder, spacing),
         length = Math.hypot(normal.gx, normal.gy),
         // Nowhere to bend toward where members' normals cancel.
         flat = !!own && !(length > 1e-6),

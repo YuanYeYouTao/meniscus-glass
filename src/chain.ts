@@ -61,10 +61,10 @@ let sequence = 0
 /**
  * A glass's filter, as its material asks (design.md §1), in a hidden svg of its own: its map's
  * pieces merged; the blurred backdrop bent by them (where it bends), smoothed, toned in sRGB and
- * lit by the rim; kept where anything lies behind; and, `shaped`, cut to a group's shapes by its
- * coverage (Lens.cut: group.ts).
+ * lit by the rim; kept where anything lies behind; and, `shaped`, cut by its coverage (Lens.cut)
+ * to a group's shapes (group.ts) or to its own continuous outline (glass.ts).
  */
-export function glassFilter(material: Material, bending: boolean, shaped = false) {
+export function glassFilter(material: Material, bending: boolean, shaped?: 'group' | 'outline') {
   const rim = material.rim,
     mapped = !!material.bend || !!rim,
     parted = bending && !!material.dispersion
@@ -128,7 +128,9 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
   // Not a group's glass (its box is not its members' shapes) nor a scaled face's (its filter's
   // box reaches past the glass): theirs keep the edge's blur throughout.
   const deep =
-      mixed && !shaped && material.bend?.magnification === undefined ? material.deep : undefined,
+      mixed && shaped !== 'group' && material.bend?.magnification === undefined
+        ? material.deep
+        : undefined,
     box = primitive('feFlood', { 'flood-color': '#000', result: 'box' }),
     field =
       deep === undefined

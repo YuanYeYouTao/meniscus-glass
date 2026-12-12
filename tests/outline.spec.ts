@@ -15,7 +15,9 @@ import { open } from './helpers.js'
  *   2. an iOS glass capsule is drawn to the circle's arc: where the arc and iOS's outline are more
  *      than three quarters of a device pixel apart, over flat grey its glass shows inside iOS's
  *      outline, or its own outside it (a material with no lines outside: the grey within a level;
- *      the button's own: its line, darker than the grey), or the button is hit outside it;
+ *      the button's own: its line, darker than the grey), or the button is hit outside it; or its
+ *      lines darken its shoulder (dark, where none lies along its top: its outermost row, partly
+ *      covered, more than 3 levels off the same glass's with no lines);
  *   3. a circle is drawn otherwise than it was: an iOS glass circle's pixels differ from those of
  *      the same glass with round corners, or it is given a shape of its own;
  *   4. the Mac's capsule leaves its arc: it is given a shape, or is not hit just within the arc;
@@ -142,8 +144,8 @@ test('1. the outline is iOS’s: an arc between shoulders, a capsule’s ends ro
 
 // Flat grey over the page, and glass over it: a capsule w by h at (x, y) of `material` (as
 // window.meniscus names it, or that material with its own changes).
-async function fixture(page: Page) {
-  await open(page, 'buttons', { platform: 'ios' })
+async function fixture(page: Page, theme: 'light' | 'dark' = 'light') {
+  await open(page, 'buttons', { platform: 'ios', theme })
   await page.evaluate(() => {
     const ground = document.createElement('div')
     ground.style.cssText = 'position:fixed;inset:0;background:rgb(128,128,128);z-index:1000'
@@ -278,6 +280,31 @@ test('2. a button’s capsule is iOS’s, its press and its light too', async ({
   evidence.button = drawn
   expect(drawn.shape).toMatch(/^path\(/)
   expect(drawn.press).toBe(drawn.shape)
+})
+
+test('2. its lines lie down its sides, not over its shoulders', async ({ page }) => {
+  // Dark, the button draws no line along its top: its shoulder's outermost row, partly covered,
+  // reads as it does with no lines at all.
+  await fixture(page, 'dark')
+  const box = { x: 40, y: 60, width: 400, height: 120 },
+    r = 60
+  await glassAt(page, 'bare', box, { outside: false })
+  await glassAt(page, 'lined', { ...box, y: 260 })
+  await page.waitForTimeout(300)
+  const corner = { x: box.x, y: box.y, width: r * 1.6, height: r }
+  const bare = await greens(page, corner),
+    lined = await greens(page, { ...corner, y: 260 })
+  const read: number[][] = []
+  for (let i = Math.ceil(0.9 * r * 3); i < r * 1.5 * 3; i++) {
+    const top = topAt(box.width, box.height, r, (i + 0.5) / 3) * 3,
+      j = Math.floor(top)
+    if (top - j < 0.1) continue
+    read.push([i, j, bare[j]![i]!, lined[j]![i]!])
+  }
+  evidence.shoulderLines = read
+  expect(read.length).toBeGreaterThan(20)
+  for (const [, , without, withLines] of read)
+    expect(Math.abs(withLines! - without!)).toBeLessThanOrEqual(3)
 })
 
 test('3. an iOS glass circle is drawn as it was', async ({ page }) => {

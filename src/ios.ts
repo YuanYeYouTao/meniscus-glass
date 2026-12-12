@@ -528,6 +528,7 @@ export const ios = {
     tone: tone(32.1, 0.956, 1.05),
     rim: clearRim,
     outside: { lines: [...lines(2 / 3, 0, 0.3), ...lines(1 / 3, 0, 0.414)] },
+    corner: 'continuous',
   },
   'ios.pill': {
     blur: 2.67,
@@ -613,6 +614,8 @@ export const ios = {
    * two pixels (0.67pt) wide just outside its top and bottom in the light (0.89·X, then 0.81·X),
    * and in either down each side (0.7·X, then 0.4·X); and a faint shadow below (−2 levels over
    * 128 out to 2pt, −1 out to 9pt, none above or beside it). The bend of the app's other controls.
+   * Its corners are continuous (outline.ts), as the clear glass's are: a capsule's sides bend in
+   * from 1.53 times its radius from each end, its ends round.
    */
   'ios.app.button': {
     blur: 3,
@@ -633,6 +636,7 @@ export const ios = {
       light: { lines: [...lines(2 / 3, 0.11, 0.3), ...lines(1 / 3, 0.09, 0.43)], shadow: below },
       dark: { lines: [...lines(2 / 3, 0, 0.3), ...lines(1 / 3, 0, 0.43)], shadow: below },
     },
+    corner: 'continuous',
   },
   'ios.app.search': {
     blur: 3,

@@ -439,15 +439,23 @@ export const rimDrawn = (material: Material, width: number, height: number) =>
 
 /**
  * The box-shadow for what is drawn outside the shape; on a control that turns to glass as it is
- * pressed (`held`), as strong as its pressure (`--glass-pressure`).
+ * pressed (`held`), as strong as its pressure (`--glass-pressure`). Its lines are copies of the
+ * shape moved aside, and a copy whose edge runs within a pixel of the shape's own along a long,
+ * shallow stretch (a continuous corner's shoulder: outline.ts) darkens it there, its coverage and
+ * the shape's taken twice: `drawn` (a device pixel, pt) draws each copy that much smaller and
+ * moved that much further, the same on a straight side and gone where it would lie that close.
  */
-export function outsideShadow(outside: Outside, held = false) {
+export function outsideShadow(outside: Outside, held = false, drawn = 0) {
   const black = (opacity: number) =>
       `rgb(0 0 0 / ${held ? `calc(${opacity} * var(--glass-pressure, 0))` : opacity})`,
     shadows = []
   if (outside.hairline) shadows.push(`0 0 0 var(--line) ${black(outside.hairline)}`)
   for (const { x, y, opacity } of outside.lines ?? [])
-    shadows.push(`${x}px ${y}px 0 ${black(opacity)}`)
+    shadows.push(
+      drawn
+        ? `${x + Math.sign(x) * drawn}px ${y + Math.sign(y) * drawn}px 0 ${-drawn}px ${black(opacity)}`
+        : `${x}px ${y}px 0 ${black(opacity)}`,
+    )
   if (outside.shadow) {
     const { y, blur, spread, opacity } = outside.shadow
     shadows.push(`0 ${y}px ${blur}px ${spread ? `${spread}px ` : ''}${black(opacity)}`)

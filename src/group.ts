@@ -75,7 +75,7 @@ export function attachGlassGroup(group: HTMLElement, options: GroupOptions): Gla
   installGlassFilters()
   const root = document.documentElement
   // Without GPU compositing it keeps its blur, colour, rim and outline, and does not bend.
-  const filter = glassFilter(material, gpuCompositing() && !!material.bend, true)
+  const filter = glassFilter(material, gpuCompositing() && !!material.bend, 'group')
   // The plate over the fused box, wherever the group is drawn.
   const lay = (fused: Fused) =>
     placed.place(fused.box.x, fused.box.y, fused.box.width, fused.box.height)
