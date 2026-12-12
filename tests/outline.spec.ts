@@ -431,6 +431,18 @@ async function greens(page: Page, box: { x: number; y: number; width: number; he
   )
 }
 
+// The page's device pixels over a box (as `greens`) once two frames in a row show the same.
+async function settled(page: Page, box: { x: number; y: number; width: number; height: number }) {
+  let last = JSON.stringify(await greens(page, box))
+  for (let frame = 0; frame < 30; frame++) {
+    const rows = await greens(page, box),
+      now = JSON.stringify(rows)
+    if (now === last) return rows
+    last = now
+  }
+  throw new Error('the pixels kept changing')
+}
+
 /*
  * The device pixels along a capsule's top-left shoulder (at (x, y), corners r) whose centres lie at
  * least `margin` device pixels outside iOS's outline yet as far within the arc (`gap`), and as far
@@ -529,6 +541,85 @@ test('2. its lines lie down its sides, not over its shoulders', async ({ page })
   expect(read.length).toBeGreaterThan(20)
   for (const [, , without, withLines] of read)
     expect(Math.abs(withLines! - without!)).toBeLessThanOrEqual(3)
+})
+
+/*
+ * Glass given the size its maps are made for (`made`, a held control's) and glass of one material
+ * whose corners are changed in place: each is drawn to its own outline, iOS's or the arc, nothing
+ * thrown; and the public lens and fuse paint a material's own outline.
+ */
+test('2. made, or of a material changed in place, each glass takes its own outline', async ({
+  page,
+}) => {
+  await fixture(page)
+  const read = await page.evaluate(() => {
+    const { attachGlass, fuse, lens, materials } = (
+      window as unknown as { meniscus: typeof import('../src/index.js') }
+    ).meniscus
+    const thrown: string[] = []
+    const at = (id: string, x: number, options: Parameters<typeof attachGlass>[1]) => {
+      const element = document.createElement('div')
+      element.id = id
+      element.dataset.glass = ''
+      element.style.cssText = `position:fixed;z-index:1001;left:${x}px;top:60px;width:91px;height:50px;border-radius:25px;backdrop-filter:var(--glass-regular)`
+      document.body.append(element)
+      try {
+        attachGlass(element, options)
+      } catch (error) {
+        thrown.push(`${id}: ${String(error)}`)
+      }
+    }
+    at('made', 40, { material: 'ios.app.button', made: { width: 91, height: 50, radius: 25 } })
+    const changed: Material = { ...materials['ios.app.button'] }
+    at('kept', 160, { material: changed })
+    delete changed.corner
+    at('dropped', 280, { material: changed })
+    const added: Material = { ...materials['ios.app.button'] }
+    delete added.corner
+    at('without', 400, { material: added })
+    added.corner = 'continuous'
+    at('added', 520, { material: added })
+    const member = [{ x: 0, y: 0, width: 91, height: 50, radius: 25 }],
+      fused = (material: Material) =>
+        fuse(member, 0, material, 'light', undefined).cut!.pieces[0]!.href,
+      again: Material = { ...materials['ios.app.button'] },
+      continuous = fused(again)
+    delete again.corner
+    return {
+      thrown,
+      lensCut: !!lens(91, 50, 25, materials['ios.app.button'], 'light', undefined).cut,
+      fuseFollows: fused(again) !== continuous,
+    }
+  })
+  expect(read).toEqual({ thrown: [], lensCut: true, fuseFollows: true })
+  const ids = ['made', 'kept', 'dropped', 'without', 'added']
+  for (const id of ids)
+    await expect(page.locator(`#${id}`)).toHaveAttribute('data-refracting', 'true', {
+      timeout: 5000,
+    })
+  const shapes = await page.evaluate(
+    (ids) =>
+      ids.map((id) =>
+        getComputedStyle(document.getElementById(id)!).getPropertyValue('border-shape'),
+      ),
+    ids,
+  )
+  // Along each one's shoulder outside iOS's outline: its lines (darker than the grey) where it is
+  // iOS's, its lit glass where it is the arc.
+  const { gap } = shoulderPixels(91, 50, 25),
+    xs = [40, 160, 280, 400, 520],
+    levels = []
+  for (const x of xs) {
+    const rows = await settled(page, { x, y: 60, width: 40, height: 25 })
+    levels.push(gap.map(([i, j]) => rows[j]![i]!))
+  }
+  evidence.madeAndChanged = { ...read, shapes, levels }
+  expect(shapes.map((shape) => shape.startsWith('path('))).toEqual([true, true, false, false, true])
+  levels.forEach((gapped, k) => {
+    for (const level of gapped)
+      if (shapes[k]!.startsWith('path(')) expect(level).toBeLessThan(129)
+      else expect(level).toBeGreaterThan(140)
+  })
 })
 
 test('3. an iOS glass circle is drawn as it was', async ({ page }) => {
