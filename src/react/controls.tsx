@@ -75,7 +75,7 @@ export function Toggle({
       node.style.transform = `translate(${x - (width - rest[0]) / 2}px, ${(rest[1] - height) / 2}px)`
     }
     shade.current!.style.opacity = String(pressure)
-    // Not there at rest: its box, larger than the thumb's, would add to what a scroller scrolls.
+    // Not there at rest: there unseen, it still shifts what is drawn round it by a level or two.
     shade.current!.hidden = pressure === 0
     glass.setStrength(pressure)
     host.current?.style.setProperty('--toggle-progress', String(clamp(x / travel, 0, 1)))

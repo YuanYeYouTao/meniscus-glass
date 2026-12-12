@@ -322,6 +322,13 @@
 .meniscus-glass-slider > .meniscus-glass-shade {
   translate: 0 5px;
 }
+/* Held, a thumb reaches past its control and its shadow's box further (and a switch's glass lays
+   a plate past it, kept once let go): drawn there, not laid out there, so that a scroller round
+   the control never scrolls further for it (#18). Its children all lie absolutely within it: it
+   had no baseline of its own to lose, and it lines up with text as before. */
+:is(.meniscus-glass-toggle, .meniscus-glass-slider) {
+  contain: layout;
+}
 /* A held switch's and slider's lens grows lighter toward its foot: over grey 128 the platform's
    face stands 141 from its middle down, 142 6pt above its bottom edge and 147 just above the
    highlight there (the native A/B's own 3x pixels; nothing like it toward its top). White at

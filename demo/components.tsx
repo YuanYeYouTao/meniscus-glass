@@ -1172,6 +1172,21 @@ function Chosen() {
 }
 
 /*
+ * A slider and a switch (on) against the foot of a scroller with nothing to scroll, the switch
+ * against its end too (tests/held-scroll.spec.ts); scroller=page: against the page's bottom right.
+ */
+function Edge() {
+  const [on, setOn] = useState(true)
+  const [level, setLevel] = useState(40)
+  return (
+    <div className="edge" data-testid="scroller" data-page={query.get('scroller') === 'page'}>
+      <Slider label="Level" value={level} min={0} max={100} onChange={setLevel} />
+      <Toggle label="Switch" checked={on} onChange={setOn} />
+    </div>
+  )
+}
+
+/*
  * Every control together, in each of its states, as a host's window lays them out: the look of
  * the whole set over the picture (tests/look.spec.ts).
  */
@@ -1327,6 +1342,7 @@ function Look() {
 const cases: Record<string, () => ReactNode> = {
   look: () => <Look />,
   chosen: () => <Chosen />,
+  edge: () => <Edge />,
   roles: () => (
     <div className="grid">
       {(Object.keys(roles) as Role[]).map((role) => (

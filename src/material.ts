@@ -209,13 +209,16 @@ export const sampled = (law: (theta: number) => number, step = 2.5): Points =>
  * A rim stated as a table (the macOS Dock's, dock.ts): what the tone gives is mixed toward black
  * by a share and levels are added, out = (1 − mix)·toned + add, alike on red, green and blue.
  * `rows` run evenly from the vertical (top and bottom) to 90° (a side), the same in all four
- * quadrants; each holds [mix, add] at `depths` (pt): the first through the band at the edge,
- * then straight between, fading to nothing at `fade`. A white mix of a is [a, 255·a].
+ * quadrants unless `below` gives the bottom half its own; each holds [mix, add] at `depths` (pt):
+ * the first through the band at the edge, then straight between, fading to nothing at `fade`. A
+ * white mix of a is [a, 255·a].
  */
 export interface RimTable {
   rows: readonly (readonly (readonly [number, number])[])[]
   depths: readonly number[]
   fade: number
+  /** The bottom half's rows, at the same depths, where it is lit otherwise than the top. */
+  below?: readonly (readonly (readonly [number, number])[])[]
 }
 /**
  * Lines `width` pt wide just outside a shape (`Outside`): along its top and bottom black at
@@ -274,17 +277,26 @@ export const turning = (
   }
 }
 /** The table's mix and added levels at an angle from the vertical (radians) and a depth (pt), for a
- * band `band` pt wide and the rest pressed to `tail` of its depth. */
-export function tableRim(table: RimTable, angle: number, depth: number, band = 1, tail = 1) {
-  const last = table.rows.length - 1,
+ * band `band` pt wide and the rest pressed to `tail` of its depth; `down`, in its bottom half. */
+export function tableRim(
+  table: RimTable,
+  angle: number,
+  depth: number,
+  band = 1,
+  tail = 1,
+  down = false,
+) {
+  const rows = (down && table.below) || table.rows,
+    last = rows.length - 1,
     row = Math.min(last, Math.max(0, (angle * 180) / Math.PI / (90 / last)))
   const at = (column: number) => {
     const low = Math.floor(row),
       high = Math.min(last, low + 1),
       t = row - low
-    return [0, 1].map(
-      (k) => table.rows[low]![column]![k]! * (1 - t) + table.rows[high]![column]![k]! * t,
-    ) as [number, number]
+    return [0, 1].map((k) => rows[low]![column]![k]! * (1 - t) + rows[high]![column]![k]! * t) as [
+      number,
+      number,
+    ]
   }
   if (depth < band) return { mix: at(0)[0], add: at(0)[1] }
   const d = table.depths[0]! + (depth - band) / tail

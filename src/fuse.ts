@@ -320,7 +320,7 @@ function paintFused(
         const along =
             (extra ? bent + extra.bend(deep, field.radius, field.middle / 2) : bent) / span,
           own = target === image
-        write(target, i, j, along * nx, along * ny, own ? blue[0]! : 0.5, own ? alpha : 255)
+        write(target, i, j, along * nx, along * ny, own ? blue[0]! : 0.5, own ? alpha[0]! : 255)
       }
     }
   const whole = { offset: 0, length: null, end: false }

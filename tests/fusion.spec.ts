@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
+import { rimShade } from '../src/lens.js'
 
 /*
  * Shape fusion (SwiftUI's GlassEffectContainer(spacing:)): the members of a glass group declare
@@ -55,7 +56,9 @@ import { writeFile } from 'node:fs/promises'
  *      down by the box before it growing, or an absolutely placed one 100pt across by its
  *      containing block widening (it keeps to the right), its first member's middle is not the
  *      Dock's face of the grey (within 2.5) where it now is, or not the bare grey (within 1)
- *      where it was.
+ *      where it was;
+ *  17. a rim table's own bottom rows (RimTable.below) reach a straight side: at a level normal the
+ *      four quadrants a lone glass writes are not lit alike (a fused glass writes the first).
  * Every number read is written as the test's output (fusion.json).
  */
 const evidence: Record<string, unknown> = {}
@@ -687,3 +690,25 @@ for (const flow of ['in flow', 'absolutely placed'] as const)
     expect(Math.abs(face - dock(grey)), 'the glass where it is').toBeLessThanOrEqual(2.5)
     expect(Math.abs(left - grey), 'nothing where it was').toBeLessThanOrEqual(1)
   })
+
+test('17. a table rim with a bottom of its own lights a straight side alike alone and fused', () => {
+  // Its top unlit, its bottom lit at every angle: a side's normal lies level, in neither half.
+  const table = {
+    depths: [0.5],
+    fade: 1,
+    rows: [[[0, 0]], [[0, 0]]],
+    below: [[[0.2, 50]], [[0.2, 50]]],
+  } as const
+  const { blue, alpha } = rimShade(
+    { mode: 'table', width: 'pixel', table },
+    table,
+    { band: 0.5, tail: 1 },
+    0.25,
+    -1,
+    0,
+    1,
+  )
+  // A lone glass writes all four quadrants (lens.ts), a fused one the first alone (fuse.ts).
+  expect(new Set(blue).size, `blue ${blue}`).toBe(1)
+  expect(new Set(alpha).size, `alpha ${alpha}`).toBe(1)
+})

@@ -144,12 +144,11 @@ const segmentBend: Profile = {
   ],
 }
 /** A table rim's rows (from the vertical to a side, 15° apart) each scaled by `law`. */
-const crest = (table: RimTable, law: readonly number[]): RimTable => ({
-  ...table,
-  rows: table.rows.map((row, k) =>
-    row.map(([mix, add]) => [mix * law[k]!, add * law[k]!] as const),
-  ),
-})
+const crest = (table: RimTable, law: readonly number[]): RimTable => {
+  const scaled = (rows: RimTable['rows']) =>
+    rows.map((row, k) => row.map(([mix, add]) => [mix * law[k]!, add * law[k]!] as const))
+  return { ...table, rows: scaled(table.rows), ...(table.below && { below: scaled(table.below) }) }
+}
 
 /*
  * The lock screen and Notification Center. A platter (a notification, a live activity, a card)
@@ -210,12 +209,20 @@ const control = tone(49, 0.9, 1.6)
  * lifted less over a lighter face: +34 over 200, +36 over 187, +46 over 115, +50 over 83; a sheet's
  * +22 over 180 and +37 over 86, its rows inward as an alert's), then a glow fading over 4pt; less
  * through a corner (0.55 of it 15° off the vertical, 0.4 at 45°, 0.17 at 75°) and none down a side.
+ * A sheet's bottom is lit otherwise (`bottom`, its first four rows): brightest at its outermost row
+ * and falling faster, +46, +31, +18 and +6 over a face of 89 dark, +24, +17, +10 and +3 over 198
+ * light, where its top reads +34, +33, +21, +7 and +20, +25, +16, +7 (iOS 27.2 at 3x, over grey
+ * 128: each row's [mix, add] moved by what takes the web's to native's in both themes at once).
  * Outside, a dark line half a point wide down its sides (0.64 of what lies beyond, 0.71 dark) and,
  * light, a faint one along its top and bottom (0.2); and a soft shadow, low and broad (8pt down, a
  * 35pt blur at 0.125 light, 32 at 0.17 dark: −8 below it, −5 beside, −3 above, still −2 to −6
  * 12pt out).
  */
-const frosted = (outermost: readonly [number, number]): Material => ({
+const frostGlow = [6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 1].map((add) => [0, add] as const)
+const frosted = (
+  outermost: readonly [number, number],
+  bottom?: readonly (readonly [number, number])[],
+): Material => ({
   blur: 20,
   tone: {
     light: { curve: [133.4, 0.576, -0.000419], gain: 0.91 },
@@ -224,16 +231,10 @@ const frosted = (outermost: readonly [number, number]): Material => ({
   rim: {
     mode: 'table',
     table: crest(
-      ring(
-        [
-          outermost,
-          [0.093, 42.7],
-          [0.0675, 29.6],
-          [0.03, 12.5],
-          ...[6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 1].map((add) => [0, add] as const),
-        ],
-        1 / 3,
-      ),
+      {
+        ...ring([outermost, [0.093, 42.7], [0.0675, 29.6], [0.03, 12.5], ...frostGlow], 1 / 3),
+        ...(bottom && { below: ring([...bottom, ...frostGlow], 1 / 3).rows }),
+      },
       [1, 0.55, 0.49, 0.4, 0.3, 0.17, 0],
     ),
     width: 'pixel',
@@ -577,10 +578,18 @@ export const ios = {
     rim: lift(1, 270, upward, point),
   },
   /*
-   * A sheet (the frosted glass with its top's outermost row dimmer: frosted() below) and an alert,
-   * a confirmation dialog and a menu.
+   * A sheet (the frosted glass with its top's outermost row dimmer and its bottom lit its own way:
+   * frosted() above) and an alert, a confirmation dialog and a menu.
    */
-  'ios.sheet': frosted([0.16, 50.8]),
+  'ios.sheet': frosted(
+    [0.16, 50.8],
+    [
+      [0.185, 63],
+      [0.135, 44.4],
+      [0.075, 25.2],
+      [0.037, 10.1],
+    ],
+  ),
   'ios.alert': frosted([0.14, 62]),
   /*
    * An app's own controls in the dark: navigation buttons +9 with a faint rim +12 all round; a
