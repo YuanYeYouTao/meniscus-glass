@@ -189,7 +189,15 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
    */
   const turning = dynamic || plated ? 'round' : cornerOf(material),
     shaped = turning === 'continuous' ? ('outline' as const) : undefined,
-    ownChange = element.style.getPropertyValue('will-change')
+    // The element's own shape and layer, as its style holds them: given back as they were.
+    owns = (['border-shape', 'will-change'] as const).map(
+      (name) =>
+        [
+          name,
+          element.style.getPropertyValue(name),
+          element.style.getPropertyPriority(name),
+        ] as const,
+    )
   let drawnTo: string | undefined, outside: Outside | undefined
   // What is drawn outside the shape (css/glass.css); a held control's, as it is pressed; along a
   // continuous outline, its lines kept off its shallow stretches (outsideShadow).
@@ -206,17 +214,16 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     lineOutside()
     if (path) {
       element.style.setProperty('border-shape', `path("${path}")`)
-      const change = ownChange || getComputedStyle(element).willChange
+      const change = getComputedStyle(element).willChange
       if (!/\btransform\b/.test(change))
         element.style.setProperty(
           'will-change',
           change === 'auto' ? 'transform' : `${change}, transform`,
         )
-    } else {
-      element.style.removeProperty('border-shape')
-      if (ownChange) element.style.setProperty('will-change', ownChange)
-      else element.style.removeProperty('will-change')
-    }
+    } else
+      for (const [name, value, priority] of owns)
+        if (value) element.style.setProperty(name, value, priority)
+        else element.style.removeProperty(name)
   }
   let plate: ReturnType<typeof createPlate> | undefined,
     made = { width: 0, height: 0 },
