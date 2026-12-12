@@ -1235,9 +1235,9 @@ function Inline() {
   ]
   return (
     <div className="column">
-      <p className="inline" data-testid="line">
+      <div className="inline" data-testid="line">
         Show <Segmented label="In line" items={days} value={view} onChange={setView} /> by
-      </p>
+      </div>
       <div className="inline inline-row" data-testid="row">
         <span>Show</span>
         <Segmented label="In row" items={days} value={view} onChange={setView} />

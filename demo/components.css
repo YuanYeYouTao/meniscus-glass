@@ -204,7 +204,6 @@ output {
 }
 /* A segmented control in a line of text and in a row lined up by baseline (case inline). */
 .inline {
-  margin: 0;
   font-size: 13px;
   line-height: 16px;
 }
