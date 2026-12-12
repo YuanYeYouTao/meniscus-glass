@@ -118,6 +118,16 @@ function circular(style: CSSStyleDeclaration, w: number, h: number) {
   return rx === ry ? Math.min(rx, w / 2, h / 2) : undefined
 }
 
+const rereads = new WeakMap<Element, () => void>()
+/**
+ * Reads `element`'s glass (attachGlass) again: its size, and its corners as they are or as an
+ * animation of them lands. Glass reads them itself as its box changes and as an animation of its
+ * corners ends, is cancelled or is replaced; but nothing tells it of one begun on glass already
+ * shown, its box unchanged (a Web Animation reports nothing as it starts): call this once it has
+ * begun (emerge does).
+ */
+export const reshapeGlass = (element: Element) => rereads.get(element)?.()
+
 /** The material the options name. */
 export const materialOfOptions = (options: AttachOptions): Material =>
   'material' in options
@@ -530,10 +540,12 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   // The border box: a drop entering adds padding around the same content, and its map must follow.
   resize.observe(element, { box: 'border-box' })
   appearance.observe(root, { attributes: true, attributeFilter: appearanceAttributes })
+  rereads.set(element, reread)
   sync()
   glass.dispose = () => {
     live = false
     watch([])
+    if (rereads.get(element) === reread) rereads.delete(element)
     unfollow?.()
     resize.disconnect()
     appearance.disconnect()
