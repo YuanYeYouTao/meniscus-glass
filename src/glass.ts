@@ -366,6 +366,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     })
   const quiet = () => {
     element.style.removeProperty('--refract')
+    element.style.removeProperty('--glass-cut')
     element.style.removeProperty('--glass-blur')
     delete element.dataset.refracting
     drawTo(undefined)
@@ -497,13 +498,14 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
         drawn = holding
       }
       element.style.setProperty('--refract', `url(#${filter.id})`)
+      if (filter.cut) element.style.setProperty('--glass-cut', filter.cut)
       element.dataset.refracting = 'true'
       outside = lines
       lineOutside()
       drawTo(path || undefined)
       if (plate) {
         element.style.backdropFilter = 'none'
-        plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id})`
+        plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id}) var(--seal,)`
       }
     })
   }
