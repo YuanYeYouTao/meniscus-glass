@@ -829,6 +829,38 @@ test('3. a pane grown out of a round button takes the shape it lands in', async 
   evidence.landed = shapes
 })
 
+test('3. a corner held where its animation ended is read as it is', async ({ page }) => {
+  // A capsule's corner animated and held where it ends (fill: forwards), then the capsule made
+  // longer: within half a second it is drawn to the outline of its new size.
+  await fixture(page)
+  await capsule(page, 'held', { x: 40, y: 60, width: 93, height: 52 })
+  await refracting(page, 'held')
+  await page.evaluate(
+    () =>
+      document
+        .getElementById('held')!
+        .animate([{ borderRadius: '10px' }, { borderRadius: '26px' }], {
+          duration: 100,
+          fill: 'forwards',
+        }).finished,
+  )
+  const longest = page.evaluate(async () => {
+    const element = document.getElementById('held')!
+    element.style.width = '120px'
+    for (let k = 0; k < 30; k++) await new Promise(requestAnimationFrame)
+    const xs = (element.style.getPropertyValue('border-shape').match(/-?[\d.]+/g) ?? [])
+      .map(Number)
+      .filter((_, n) => n % 2 === 0)
+    return Math.max(...xs)
+  })
+  const read = await Promise.race([
+    longest,
+    new Promise((resolve) => setTimeout(() => resolve('the page did not answer'), 5000)),
+  ])
+  evidence.heldCorner = read
+  expect(read).toBe(120)
+})
+
 test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
   await open(page, 'buttons', { platform: 'macos' })
   const button = page.getByRole('button', { name: 'Capsule' })
