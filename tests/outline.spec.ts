@@ -829,6 +829,82 @@ const ownStyle = (page: Page, id: string) =>
     )
   }, id)
 
+test('5. resized, a capsule shows its old size until its new maps are decoded, then all of the new', async ({
+  page,
+}) => {
+  // Glass sharing a filter and glass with its own, resized while the new maps' images take as
+  // long as the test holds them: meanwhile, and after, the filter it names is in the page and laid
+  // out for the size its path is drawn to; after, both are the new size.
+  await fixture(page)
+  const lay = (id: string, y: number, strength: number) =>
+    page.evaluate(
+      ([id, y, strength]) => {
+        const { attachGlass } = (
+          window as unknown as { meniscus: typeof import('../src/index.js') }
+        ).meniscus
+        const element = document.createElement('div')
+        element.id = id
+        element.dataset.glass = ''
+        element.style.cssText = `position:fixed;z-index:1001;left:40px;top:${y}px;width:91px;height:50px;border-radius:25px;backdrop-filter:var(--glass-regular)`
+        document.body.append(element)
+        attachGlass(element, { material: 'ios.app.button', strength })
+      },
+      [id, y, strength] as const,
+    )
+  await lay('shared', 60, 1)
+  await lay('own', 160, 0.5)
+  for (const id of ['shared', 'own'])
+    await expect(page.locator(`#${id}`)).toHaveAttribute('data-refracting', 'true', {
+      timeout: 5000,
+    })
+  const state = () =>
+    page.evaluate(() =>
+      ['shared', 'own'].map((id) => {
+        const element = document.getElementById(id)!,
+          name = element.style.getPropertyValue('--refract').match(/#([^)]+)\)/)?.[1],
+          filter = name ? document.getElementById(name) : null,
+          xs = (element.style.getPropertyValue('border-shape').match(/-?[\d.]+/g) ?? [])
+            .map(Number)
+            .filter((_, n) => n % 2 === 0)
+        return { path: Math.max(...xs), filter: filter && Number(filter.getAttribute('width')) }
+      }),
+    )
+  // Images decode only once the test lets them.
+  await page.evaluate(() => {
+    const held: (() => void)[] = [],
+      decode = HTMLImageElement.prototype.decode
+    Object.assign(window, { held, decode })
+    HTMLImageElement.prototype.decode = function () {
+      return decode.call(this).then(() => new Promise<void>((resolve) => held.push(resolve)))
+    }
+  })
+  await page.evaluate(() => {
+    for (const id of ['shared', 'own']) {
+      const style = document.getElementById(id)!.style
+      style.width = '61px'
+      style.height = '44px'
+    }
+  })
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  const meanwhile = await state()
+  await page.evaluate(() => {
+    const { held, decode } = window as unknown as {
+      held: (() => void)[]
+      decode: HTMLImageElement['decode']
+    }
+    HTMLImageElement.prototype.decode = decode
+    for (const resolve of held.splice(0)) resolve()
+  })
+  await expect.poll(state).toEqual([
+    { path: 61, filter: 61 },
+    { path: 61, filter: 61 },
+  ])
+  evidence.resizedWhileDecoding = { meanwhile, after: await state() }
+  for (const { path, filter } of meanwhile) expect(filter).toBe(path)
+})
+
 test('6. leaving its outline, an iOS capsule gives the element back its own style', async ({
   page,
 }) => {
