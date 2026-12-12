@@ -409,20 +409,23 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     const style = getComputedStyle(element),
       [w, h] = shaped ? sizeOf(style) : [element.offsetWidth, element.offsetHeight]
     if (!w || !h) return
-    // A pane growing out of a button has a far larger corner mid-flight; its maps take the
-    // corner it grows into, so it bends from its first frame and nothing changes once it lands.
-    const landing = element
-      .getAnimations()
-      .map((animation) =>
-        animation.effect instanceof KeyframeEffect
-          ? animation.effect.getKeyframes().at(-1)
-          : undefined,
-      )
-      .find((frame) => frame && 'borderRadius' in frame)?.borderRadius
+    // A pane growing out of a button has a far larger corner mid-flight, an ellipse's: until it
+    // lands it is round, its maps taking the corner it grows into, so it bends from its first
+    // frame; landed (or stopped), its corners are read again.
+    const growing = element
+        .getAnimations()
+        .find(
+          (animation) =>
+            animation.effect instanceof KeyframeEffect &&
+            'borderRadius' in (animation.effect.getKeyframes().at(-1) ?? {}),
+        ),
+      landing = (growing?.effect as KeyframeEffect | undefined)?.getKeyframes().at(-1)!.borderRadius
+    const landed = () => live && sync()
+    void growing?.finished.then(landed, landed)
     // Corners one radius draws (alike and circular, as CSS draws them over this box) turn as the
     // material's do; any others keep the shape CSS gives them (no `border-shape`), and the lens
     // takes the arc of the first corner's radius, as a round corner's does.
-    const circle = turning === 'round' ? undefined : circular(style, w, h),
+    const circle = turning === 'round' || growing ? undefined : circular(style, w, h),
       kind = circle === undefined ? 'round' : turning
     const r =
       circle ??
