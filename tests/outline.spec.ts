@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import type { Material } from '../src/material.js'
-import { outline, reach } from '../src/outline.js'
+import { cornerOf, outline, reach } from '../src/outline.js'
 import { open } from './helpers.js'
 
 /*
@@ -283,6 +283,30 @@ test('1. its field is a pure function of the point, on the side its path puts it
   expect(read).toBeGreaterThan(100000)
   expect(wrong).toEqual([])
   expect(unsteady).toEqual([])
+})
+
+test('1. where the browser cannot say it draws a path, the corner is round', () => {
+  const material = { corner: 'continuous' } as Material,
+    saved = Object.getOwnPropertyDescriptor(globalThis, 'CSS'),
+    read: Record<string, unknown> = {}
+  try {
+    for (const [name, css] of [
+      ['none', undefined],
+      ['no supports', {}],
+      ['supports', { supports: () => true }],
+    ] as const) {
+      Object.defineProperty(globalThis, 'CSS', { value: css, configurable: true, writable: true })
+      try {
+        read[name] = cornerOf(material)
+      } catch (error) {
+        read[name] = String(error)
+      }
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'CSS', saved)
+    else delete (globalThis as { CSS?: unknown }).CSS
+  }
+  expect(read).toEqual({ none: 'round', 'no supports': 'round', supports: 'continuous' })
 })
 
 test('1. an outline read again is kept as long as any that came after it', () => {
