@@ -980,6 +980,132 @@ test('5. resized, a capsule shows its old size until its new maps are decoded, t
   for (const { path, filter } of meanwhile) expect(filter).toBe(path)
 })
 
+// An iOS button's capsule at `box`, sharing its filter with any other of its size (or, `own`, of a
+// copy of the material, sharing none), without waiting for it to be shown; window[id] its glass.
+const capsule = (
+  page: Page,
+  id: string,
+  box: { x: number; y: number; width: number; height: number },
+  own = false,
+) =>
+  page.evaluate(
+    ([id, box, own]) => {
+      const { attachGlass, materials } = (
+        window as unknown as { meniscus: typeof import('../src/index.js') }
+      ).meniscus
+      const element = document.createElement('div')
+      element.id = id
+      element.dataset.glass = ''
+      element.style.cssText = `position:fixed;z-index:1001;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;border-radius:${box.height / 2}px;backdrop-filter:var(--glass-regular)`
+      document.body.append(element)
+      ;(window as unknown as Record<string, unknown>)[id] = attachGlass(element, {
+        material: own ? { ...materials['ios.app.button'] } : 'ios.app.button',
+      })
+    },
+    [id, box, own] as const,
+  )
+const resizeTo = (page: Page, id: string, width: number, height: number) =>
+  page.evaluate(
+    ([id, width, height]) =>
+      Object.assign(document.getElementById(id)!.style, {
+        width: `${width}px`,
+        height: `${height}px`,
+        borderRadius: `${height / 2}px`,
+      }),
+    [id, width, height] as const,
+  )
+const frames = (page: Page, count: number) =>
+  page.evaluate(async (count) => {
+    for (let k = 0; k < count; k++) await new Promise(requestAnimationFrame)
+  }, count)
+const refracting = async (page: Page, ...ids: string[]) => {
+  for (const id of ids)
+    await expect(page.locator(`#${id}`)).toHaveAttribute('data-refracting', 'true', {
+      timeout: 5000,
+    })
+}
+
+test('5. a filter glass shares stays while any of it shows it, one resized and back before shown', async ({
+  page,
+}) => {
+  // Two capsules sharing a filter, the first made shorter and as long again (a frame each) before
+  // their maps are first decoded, then disposed: the second still names a filter in the page, and
+  // is drawn as it was.
+  await fixture(page)
+  const release = await holdDecodes(page)
+  await capsule(page, 'first', { x: 40, y: 60, width: 93, height: 52 })
+  await capsule(page, 'second', { x: 40, y: 160, width: 93, height: 52 })
+  for (const [width, height] of [
+    [63, 46],
+    [93, 52],
+  ] as const) {
+    await resizeTo(page, 'first', width, height)
+    await frames(page, 2)
+  }
+  await release()
+  await refracting(page, 'first', 'second')
+  const around = { x: 30, y: 150, width: 113, height: 72 },
+    shown = await settled(page, around)
+  await page.evaluate(() =>
+    (window as unknown as Record<string, { dispose(): void }>).first!.dispose(),
+  )
+  const named = await page.locator('#second').evaluate((element) => {
+    const name = element.style.getPropertyValue('--refract').match(/#([^)]+)\)/)?.[1]
+    return !!name && !!document.getElementById(name)
+  })
+  const left = await settled(page, around)
+  let differing = 0
+  shown.forEach((row, j) => row.forEach((level, i) => (differing += +(level !== left[j]![i]))))
+  evidence.sharedResizedAndBack = { named, differing }
+  expect({ named, differing }).toEqual({ named: true, differing: 0 })
+})
+
+test('5. glass laid on a filter its maker was resized away from as it bent in bends all the way', async ({
+  page,
+}) => {
+  // A capsule bending in, made shorter as soon as it is shown, and a second of its first size laid
+  // while the first's new maps decode (taking the filter the first is leaving): each, settled,
+  // bends as far as a capsule of its size with a filter of its own.
+  await fixture(page)
+  await page.evaluate(() => delete document.documentElement.dataset.motion)
+  await capsule(page, 'maker', { x: 40, y: 60, width: 95, height: 54 })
+  await refracting(page, 'maker')
+  const release = await holdDecodes(page)
+  await resizeTo(page, 'maker', 65, 46)
+  await frames(page, 2)
+  await capsule(page, 'taker', { x: 40, y: 160, width: 95, height: 54 })
+  await release()
+  await capsule(page, 'long', { x: 200, y: 60, width: 95, height: 54 }, true)
+  await capsule(page, 'short', { x: 200, y: 160, width: 65, height: 46 }, true)
+  await refracting(page, 'maker', 'taker', 'long', 'short')
+  // How far each glass bends: its displacement maps' scales.
+  const bends = () =>
+    page.evaluate(() =>
+      Object.fromEntries(
+        ['maker', 'taker', 'long', 'short'].map((id) => {
+          const name = document
+            .getElementById(id)!
+            .style.getPropertyValue('--refract')
+            .match(/#([^)]+)\)/)![1]!
+          return [
+            id,
+            [...document.getElementById(name)!.querySelectorAll('feDisplacementMap')]
+              .map((node) => node.getAttribute('scale'))
+              .join(' '),
+          ]
+        }),
+      ),
+    )
+  const settledAs = async () => {
+    const { maker, taker, long, short } = await bends()
+    return { maker: maker === short, taker: taker === long }
+  }
+  await expect.poll(settledAs, { timeout: 5000 }).toEqual({ maker: true, taker: true })
+  evidence.takenAsItsMakerLeft = await bends()
+  for (const scales of Object.values(await bends()))
+    expect(Math.min(...scales.split(' ').map(Number))).toBeGreaterThan(0)
+})
+
 test('6. leaving its outline, an iOS capsule gives the element back its own style', async ({
   page,
 }) => {
