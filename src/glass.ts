@@ -228,44 +228,56 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   let plate: ReturnType<typeof createPlate> | undefined,
     made = { width: 0, height: 0 },
     corner = 0
-  // The filter it shares (its key) or its own.
-  // Glass that made the filter it shares bends it; the rest show it as it is bent.
-  let sharing: string | undefined,
+  /*
+   * The filter it shares (by its key) or its own, as it holds them: the one it is drawn through
+   * (`shown`), and the one it is to be (`held`: `filter`, its maps `current`), which takes its
+   * place once its maps are decoded. Glass that made the filter it shares bends it; the rest show
+   * it as it is bent.
+   */
+  type Hold = { filter: GlassFilter; key?: string }
+  let held: Hold | undefined,
+    shown: Hold | undefined,
     mine = true,
     alone = dynamic || plated || strength !== 1
-  const release = () => {
-    const entry = sharing === undefined ? undefined : sharedFilters.get(sharing)
-    if (entry && --entry.users === 0) {
-      entry.filter.remove()
-      sharedFilters.delete(sharing!)
-    }
-    sharing = undefined
+  const letGo = ({ filter, key }: Hold) => {
+    const entry = key === undefined ? undefined : sharedFilters.get(key)
+    if (entry && --entry.users) return
+    filter.remove()
+    if (entry) sharedFilters.delete(key!)
   }
-  // Takes the filter for glass of `key` (its material, size and look); whether it was made now.
-  const take = (key: string) => {
+  // Takes the filter for glass of `key` (its material, size and look), drawn with `next`; whether
+  // it was made now. One taken before and not yet shown is let go.
+  const take = (key: string, next: Lens) => {
+    const was = held
     if (alone) {
-      if (filter) return false
-      filter = glassFilter(material, bending, shaped)
-      if (light !== undefined) filter.setLight(light)
-      return true
+      if (held && held.key === undefined && next === current) return false
+      held = { filter: glassFilter(material, bending, shaped) }
+      if (light !== undefined) held.filter.setLight(light)
+      mine = true
+    } else {
+      if (key === held?.key) return false
+      let entry = sharedFilters.get(key)
+      mine = !entry
+      if (!entry)
+        sharedFilters.set(
+          key,
+          (entry = { filter: glassFilter(material, bending, shaped), users: 0 }),
+        )
+      entry.users++
+      held = { filter: entry.filter, key }
     }
-    if (key === sharing) return false
-    release()
-    let entry = sharedFilters.get(key)
-    const made = !entry
-    if (!entry)
-      sharedFilters.set(key, (entry = { filter: glassFilter(material, bending, shaped), users: 0 }))
-    entry.users++
-    sharing = key
-    filter = entry.filter
-    mine = made
-    return made
+    if (was && was !== shown) letGo(was)
+    filter = held.filter
+    return mine
   }
+  // From here on its filter is its own; the one it shares is shown until its own is laid, and is
+  // no longer bent.
   unshare = () => {
     if (alone) return
     alone = true
     mine = true
-    release()
+    if (held && held !== shown) letGo(held)
+    held = undefined
     filter = undefined
     current = undefined
     size = ''
@@ -273,7 +285,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   }
   let size = '',
     unfollow: (() => void) | undefined,
-    shown = false,
+    appeared = false,
     // Only a dynamic glass's maps are made for a size of their own.
     first = dynamic && typeof options.made !== 'function' ? options.made : undefined
   // Lays the current pieces over a glass `w` by `h`; a plate's whole map, made for `made`, with
@@ -423,23 +435,25 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     // stretch with it, and none are made while it moves. Made again for another theme, they
     // are made for that first size too, whatever size the control is caught at then.
     if (next !== size && !(dynamic && size)) {
-      // Glass sharing a filter that is already shown does not bend it in again.
-      // The screen's ratio too: the maps are painted for its device pixels.
-      const newly = take(
-        `${identityOf(material)}/${turning}/${bending}/${next}/${devicePixelRatio}/${look}/${space}`,
-      )
-      if (!shown && !dynamic && bending && newly) materialise()
-      shown = true
       if (dynamic)
         first ??= (typeof options.made === 'function' ? options.made() : undefined) ?? {
           width: w,
           height: h,
           radius: r,
         }
-      made = first ?? { width: w, height: h }
-      current = first
+      const drawing = first
         ? lens(first.width, first.height, first.radius, material, look, space, kind)
         : lens(w, h, r, material, look, space, kind)
+      // Glass sharing a filter that is already shown does not bend it in again.
+      // The screen's ratio too: the maps are painted for its device pixels.
+      const newly = take(
+        `${identityOf(material)}/${turning}/${bending}/${next}/${devicePixelRatio}/${look}/${space}`,
+        drawing,
+      )
+      if (!appeared && !dynamic && bending && newly) materialise()
+      appeared = true
+      made = first ?? { width: w, height: h }
+      current = drawing
       filter!.assemble(current)
       if (plated && !plate) {
         plate = createPlate(element, underlay)
@@ -464,27 +478,33 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     if (blur !== undefined)
       for (const node of [element, plate?.plate])
         node?.style.setProperty('--glass-blur', `${blur}px`)
-    outside = material.outside && themed(material.outside, look)
-    lineOutside()
     size = next
-    const path = shaped && outline(w, h, r, kind).path()
-    if (element.dataset.refracting) drawTo(path || undefined)
+    const path = shaped && outline(w, h, r, kind).path(),
+      lines = material.outside && themed(material.outside, look)
     const tone = filled ?? material.tone,
-      drawn = filter!
+      drawn = filter!,
+      holding = held!
     drawn.look(tone && themed(tone, look), space)
     // No rim where its face is filled, nor where its maps paint none (a pane past `upTo`): working
     // out one that adds nothing, and reading the maps for it, doubles what such a pane costs a
     // frame without GPU compositing (design.md §2).
     drawn.showRim(!filled && rimDrawn(material, made.width, made.height))
-    // Laid once its map has loaded (Lens.decoded), and a filter that cuts what it cuts by; until
-    // then the glass keeps the colour alone.
+    // Laid once its map has loaded (Lens.decoded), and a filter that cuts what it cuts by: its
+    // filter, its outline and the lines outside it together, the filter it was drawn through let
+    // go after. Until then the glass is drawn as it was, or with its colour alone.
     const laying = current!
     void Promise.all([laying.decoded, shaped && coversAll().decoded]).then(() => {
       if (current !== laying || filter !== drawn || !live) return
       if (opaque() || (dynamic && !strength)) return
       element.style.setProperty('--refract', `url(#${drawn.id})`)
       element.dataset.refracting = 'true'
+      outside = lines
+      lineOutside()
       drawTo(path || undefined)
+      if (shown !== holding) {
+        if (shown) letGo(shown)
+        shown = holding
+      }
       if (plate) {
         element.style.backdropFilter = 'none'
         plate.plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${drawn.id}) var(--seal,)`
@@ -511,14 +531,14 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     live = false
     cancelAnimationFrame(rising)
     // Glass still sharing its filter is left bent all the way.
-    if (sharing) bend(strength)
+    if (held?.key !== undefined) bend(strength)
     unfollow?.()
     resize.disconnect()
     appearance.disconnect()
     moves.disconnect()
     after.disconnect()
-    if (sharing) release()
-    else filter?.remove()
+    if (held && held !== shown) letGo(held)
+    if (shown) letGo(shown)
     quiet()
     plate?.remove()
     element.style.removeProperty('--glass-outside')
