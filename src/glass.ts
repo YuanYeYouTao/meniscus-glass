@@ -8,7 +8,7 @@ import {
   theme,
 } from './environment.js'
 import { installGlassFilters } from './filters.js'
-import { lens, place, type Lens } from './lens.js'
+import { coversAll, lens, place, type Lens } from './lens.js'
 import {
   blurOf,
   outsideShadow,
@@ -83,6 +83,27 @@ const identityOf = (material: Material) => {
   let identity = identities.get(material)
   if (identity === undefined) identities.set(material, (identity = ++identified))
   return identity
+}
+
+/*
+ * The radius of corners alike and circular as CSS draws them over a box w by h (a length, or a
+ * percentage of a square's side; CSS shrinks corners that meet along a side, a circle's to half the
+ * shorter side), or none: an ellipse's, corners unlike.
+ */
+function circular(style: CSSStyleDeclaration, w: number, h: number) {
+  const corners = [
+    style.borderTopLeftRadius,
+    style.borderTopRightRadius,
+    style.borderBottomRightRadius,
+    style.borderBottomLeftRadius,
+  ]
+  if (corners.some((corner) => corner !== corners[0])) return undefined
+  const [across, down = across] = corners[0]!.split(' ') as [string, string?],
+    length = (value: string, side: number) =>
+      value.endsWith('%') ? (parseFloat(value) * side) / 100 : parseFloat(value),
+    rx = length(across, w),
+    ry = length(down, h)
+  return rx === ry ? Math.min(rx, w / 2, h / 2) : undefined
 }
 
 /** The material the options name. */
@@ -355,9 +376,16 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
           : undefined,
       )
       .find((frame) => frame && 'borderRadius' in frame)?.borderRadius
-    const style = getComputedStyle(element)
-    const r = Math.min(parseFloat(String(landing ?? style.borderTopLeftRadius)) || 0, w / 2, h / 2)
-    const next = `${w}/${h}/${r}`
+    // Corners one radius draws (alike and circular, as CSS draws them over this box) turn as the
+    // material's do; any others keep the shape CSS gives them (no `border-shape`), and the lens
+    // takes the arc of the first corner's radius, as a round corner's does.
+    const style = getComputedStyle(element),
+      circle = turning === 'round' ? undefined : circular(style, w, h),
+      kind = circle === undefined ? 'round' : turning
+    const r =
+      circle ??
+      Math.min(parseFloat(String(landing ?? style.borderTopLeftRadius)) || 0, w / 2, h / 2)
+    const next = `${w}/${h}/${r}/${kind}`
     const space = root.dataset.displayColorSpace,
       look = theme()
     // A held control stretches as it is pressed and dragged: the maps it was first given
@@ -379,8 +407,8 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
         }
       made = first ?? { width: w, height: h }
       current = first
-        ? lens(first.width, first.height, first.radius, material, look, space, turning)
-        : lens(w, h, r, material, look, space, turning)
+        ? lens(first.width, first.height, first.radius, material, look, space, kind)
+        : lens(w, h, r, material, look, space, kind)
       filter!.assemble(current)
       if (plated && !plate) {
         plate = createPlate(element, underlay)
@@ -408,7 +436,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     outside = material.outside && themed(material.outside, look)
     lineOutside()
     size = next
-    const path = shaped && outline(w, h, r, turning).path()
+    const path = shaped && outline(w, h, r, kind).path()
     if (element.dataset.refracting) drawTo(path || undefined)
     const tone = filled ?? material.tone,
       drawn = filter!
@@ -417,9 +445,10 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     // out one that adds nothing, and reading the maps for it, doubles what such a pane costs a
     // frame without GPU compositing (design.md §2).
     drawn.showRim(!filled && rimDrawn(material, made.width, made.height))
-    // Laid once its map has loaded (Lens.decoded); until then the glass keeps the colour alone.
+    // Laid once its map has loaded (Lens.decoded), and a filter that cuts what it cuts by; until
+    // then the glass keeps the colour alone.
     const laying = current!
-    void laying.decoded.then(() => {
+    void Promise.all([laying.decoded, shaped && coversAll().decoded]).then(() => {
       if (current !== laying || filter !== drawn || !live) return
       if (opaque() || (dynamic && !strength)) return
       element.style.setProperty('--refract', `url(#${drawn.id})`)

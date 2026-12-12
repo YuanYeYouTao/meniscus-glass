@@ -115,8 +115,8 @@ export interface Lens extends LensMap {
   /**
    * Where the glass is (images laid as the maps' pieces are, their alpha the coverage), which its
    * filter cuts it to: a group's (its plate's) or a continuous corner's (the element's backdrop
-   * filter is not cut to the path it is drawn to: outline.ts). A round corner's covers all of the
-   * glass, which the element's own corner cuts.
+   * filter is not cut to the path it is drawn to: outline.ts). None where the outline is round: a
+   * filter that cuts covers all of the glass (coversAll), and the element's own corner cuts it.
    */
   cut?: LensMap
   /**
@@ -145,16 +145,18 @@ export const materialKey = (material: Material) => {
 }
 // A material with neither bend nor rim (a scrim) has no map.
 const none: Lens = { pieces: [], span: 0, band: 0, pad: 0, decoded: Promise.resolve() }
-// A cut that covers all of the glass: one opaque pixel, laid over it whole.
-let opaquePixel: string | undefined
-const coversAll = (): LensMap => {
-  if (!opaquePixel) {
+// A cut that covers all of the glass (a filter that cuts, for a lens with no cut of its own:
+// chain.ts): one opaque pixel laid over it whole, made and decoded once.
+let all: { map: LensMap; decoded: Promise<void> } | undefined
+export const coversAll = () => {
+  if (!all) {
     const { map, context, image } = mapCanvas(1, 1, [255, 255, 255, 255])
     context.putImageData(image, 0, 0)
-    opaquePixel = map.toDataURL()
+    const href = map.toDataURL(),
+      whole = { offset: 0, length: null, end: false }
+    all = { map: { pieces: [{ href, x: whole, y: whole }], span: 0 }, decoded: decodedAll([href]) }
   }
-  const all = { offset: 0, length: null, end: false }
-  return { pieces: [{ href: opaquePixel, x: all, y: all }], span: 0 }
+  return all
 }
 
 /** A map's canvas, `width` by `height` device pixels, each `fill` to begin with. */
@@ -277,7 +279,7 @@ export function lens(
   const bend = material.bend,
     rim = rimDrawn(material, width, height) ? material.rim : undefined
   // A continuous corner's glass is still cut to its outline (Lens.cut).
-  if (!bend && !rim && corner === 'round') return none
+  if (!bend && !rim && outline(width, height, radius, corner).round) return none
   const scale = Math.min(3, Math.max(2, Math.ceil(devicePixelRatio))),
     half = Math.min(width, height) / 2,
     shape = bend && profile(bend.profile),
@@ -512,11 +514,7 @@ export function lens(
     return { pieces, span }
   }
   const [main, red, blue] = maps.map(cut),
-    coverage = covered
-      ? cut({ ...covered, span: 0, extra: undefined })
-      : corner === 'round'
-        ? undefined
-        : coversAll()
+    coverage = covered && cut({ ...covered, span: 0, extra: undefined })
   const result: Lens = {
     ...main!,
     ...(red && blue && { red, blue }),

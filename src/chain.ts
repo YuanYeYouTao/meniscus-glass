@@ -1,6 +1,6 @@
 import { encodings } from './display.js'
 import { holder, primitive, toneNodes } from './filters.js'
-import { mixRest, type Lens, type LensMap } from './lens.js'
+import { coversAll, mixRest, type Lens, type LensMap } from './lens.js'
 import { angular, luminance, type Material, type Tone } from './material.js'
 
 type LawRim = Extract<NonNullable<Material['rim']>, { light: number }>
@@ -94,11 +94,12 @@ export function glassFilter(material: Material, bending: boolean, shaped?: 'grou
         }))
       : []),
   ]
-  // A group's coverage, its pieces merged as the maps' are.
+  // A group's coverage or a continuous outline's, its pieces merged as the maps' are; all of the
+  // glass where the lens's outline is round.
   const cut = shaped
       ? {
           node: primitive('feMerge', { result: 'shape' }),
-          map: (lens: Lens) => lens.cut!,
+          map: (lens: Lens) => lens.cut ?? coversAll().map,
           name: 'shape',
         }
       : undefined,
