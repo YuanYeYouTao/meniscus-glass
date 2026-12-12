@@ -604,13 +604,13 @@
 .meniscus-glass-button[data-platform='macos'][data-kind='capsule'] {
   padding-block: 4px 2px;
 }
-/* iOS's (iOS 27, measured): 17pt regular text at every size, a capsule (h − 9) / 2 in from its
-   label, 34 and 50 tall small and large, and so narrower than twice its height (75 and 91 for
-   "Button"): at least 1.75 times. */
+/* iOS's (iOS 27, measured): 17pt regular text at every size, a capsule (h − 10) / 2 in from its
+   label (12 and 20: 75 and 91 for "Button", 91⅔ for "中文按钮", scripts/native-ab), 34 and 50 tall
+   small and large, and so narrower than twice its height: at least 1.75 times. */
 .meniscus-glass-button[data-platform='ios'][data-kind='capsule'] {
   width: calc-size(auto, round(up, size, calc(1px / 3)));
   min-width: calc(1.75 * var(--button-height));
-  padding-inline: calc((var(--button-height) - 9px) / 2);
+  padding-inline: calc((var(--button-height) - 10px) / 2);
   font-weight: 400;
 }
 .meniscus-glass-button[data-platform='ios'][data-size='small'] {
