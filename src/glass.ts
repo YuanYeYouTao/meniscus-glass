@@ -108,9 +108,10 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   const bend = (value: number) => filter?.bend(current, value)
   const glass: Glass = {
     setStrength(value) {
+      value = Math.max(0, value)
       const rising = !strength !== !value
       if (value !== strength) unshare()
-      strength = Math.max(0, value)
+      strength = value
       bend(strength)
       element.style.setProperty('--glass-pressure', String(Math.min(1, strength)))
       // A control turns to glass as it is pressed and back to its quiet self as it settles.
