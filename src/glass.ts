@@ -2,6 +2,7 @@ import { glassFilter, type GlassFilter } from './chain.js'
 import {
   appearanceAttributes,
   gpuCompositing,
+  laidInPoints,
   opaque,
   reducedMotion,
   supports,
@@ -381,17 +382,21 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   /*
    * The box a continuous outline's glass takes: the element's own border box as it is laid out,
    * untransformed (a held control's scale is not its size), to the device pixel: the third of a
-   * point the CSS keeps at 3x included (offsetWidth rounds it away). But no larger than the whole
-   * points Chromium lays a backdrop filter over where it lays the page out in points (a screen it
-   * emulates), which would cut the glass's end off.
+   * point the CSS keeps at 3x included (offsetWidth rounds it away). But where the page is laid
+   * out in points (laidInPoints), no larger than the whole points Chromium lays a backdrop filter
+   * over, which would cut the glass's end off.
    */
   const sizeOf = (style: CSSStyleDeclaration) => {
     if (style.width === 'auto') return [element.offsetWidth, element.offsetHeight] as const
     const sum = (...names: string[]) =>
         names.reduce((total, name) => total + parseFloat(style.getPropertyValue(name)), 0),
       outer = style.boxSizing === 'border-box' ? 0 : 1,
+      points = laidInPoints(),
       device = (length: number) =>
-        Math.min(Math.round(length * devicePixelRatio) / devicePixelRatio, Math.round(length))
+        Math.min(
+          Math.round(length * devicePixelRatio) / devicePixelRatio,
+          points ? Math.round(length) : Infinity,
+        )
     return [
       device(
         sum('width') +

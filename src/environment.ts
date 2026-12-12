@@ -41,6 +41,27 @@ export function setGlassEnvironment(environment: Partial<GlassEnvironment>) {
 export const supports = (property: string, value: string) =>
   typeof globalThis.CSS?.supports === 'function' && CSS.supports(property, value)
 
+/*
+ * Whether the page is laid out in points, not in the screen's pixels, as Chromium lays it out
+ * emulating a screen's ratio: its layers, a backdrop filter's picture among them, then lie on
+ * whole points. A length of a 64th of a device pixel (layout's own unit, where it is laid out in
+ * them) is then lost. Read once for each ratio.
+ */
+let laidAt: number | undefined,
+  inPoints = false
+export const laidInPoints = () => {
+  if (laidAt !== devicePixelRatio) {
+    laidAt = devicePixelRatio
+    const probe = document.createElement('div'),
+      length = 1 / (64 * devicePixelRatio)
+    probe.style.cssText = `position:absolute;visibility:hidden;width:0;height:${length}px`
+    ;(document.body ?? document.documentElement).append(probe)
+    inPoints = Math.abs(probe.getBoundingClientRect().height - length) > length / 4
+    probe.remove()
+  }
+  return inPoints
+}
+
 export const theme = (): 'light' | 'dark' =>
   document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 export const glassTint = () => Number(document.documentElement.dataset.glassTint ?? 0.49)
