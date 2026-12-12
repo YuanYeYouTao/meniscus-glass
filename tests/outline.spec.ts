@@ -861,6 +861,70 @@ test('3. a corner held where its animation ended is read as it is', async ({ pag
   expect(read).toBe(120)
 })
 
+test('3. a corner held where its animation ended is read again as that end goes away', async ({
+  page,
+}) => {
+  // Two 200 by 100 glasses of 20px corners, each animated to 40px and held there (fill: forwards)
+  // as it is laid: landed, each is drawn to iOS's outline of 40px. Then the first's animation is
+  // cancelled, and the second's replaced by one begun after it landed, to 30px and held there,
+  // which is then played back: each is drawn to the outline of the corner it is left with.
+  await fixture(page)
+  await page.evaluate(() => {
+    const { attachGlass } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    for (const [id, top] of [
+      ['cancelled', 60],
+      ['replaced', 200],
+    ] as const) {
+      const element = document.createElement('div')
+      element.id = id
+      element.dataset.glass = ''
+      element.style.cssText = `position:fixed;z-index:1001;left:40px;top:${top}px;width:200px;height:100px;border-radius:20px;backdrop-filter:var(--glass-regular)`
+      document.body.append(element)
+      element.animate([{ borderRadius: '20px' }, { borderRadius: '40px' }], {
+        duration: 100,
+        fill: 'forwards',
+      })
+      attachGlass(element, { material: 'ios.app.button' })
+    }
+  })
+  // The corner of the outline it is drawn to, of those it can be left with.
+  const numbers = (path: string) => (path.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number)
+  const drawnTo = async (id: string) => {
+    const shape = numbers(
+      await page.evaluate(
+        (id) => document.getElementById(id)!.style.getPropertyValue('border-shape'),
+        id,
+      ),
+    )
+    return (
+      [20, 30, 40].find((r) => {
+        const path = numbers(outline(200, 100, r, 'continuous').path()!)
+        return path.length === shape.length && path.every((n, k) => Math.abs(n - shape[k]!) < 1e-3)
+      }) ?? 'another'
+    )
+  }
+  const both = async () => [await drawnTo('cancelled'), await drawnTo('replaced')]
+  await expect.poll(both, { timeout: 5000 }).toEqual([40, 40])
+  await page.evaluate(() => {
+    document.getElementById('cancelled')!.getAnimations()[0]!.cancel()
+    return document
+      .getElementById('replaced')!
+      .animate([{ borderRadius: '40px' }, { borderRadius: '30px' }], {
+        duration: 100,
+        fill: 'forwards',
+      }).finished
+  })
+  await expect.poll(both, { timeout: 5000 }).toEqual([20, 30])
+  await page.evaluate(() => {
+    const [replacing] = document.getElementById('replaced')!.getAnimations()
+    replacing!.reverse()
+    return replacing!.finished
+  })
+  await expect.poll(() => drawnTo('replaced'), { timeout: 5000 }).toBe(20)
+  evidence.heldEndGone = await both()
+})
+
 test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
   await open(page, 'buttons', { platform: 'macos' })
   const button = page.getByRole('button', { name: 'Capsule' })
