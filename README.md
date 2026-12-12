@@ -30,15 +30,19 @@ iOS 27.2 的玻璃面，左边原生、右边 meniscus-glass，上面浅色、�
 
 <img src="docs/media/native-ios-held.webp" alt="iOS：按住的开关、拖动中的滑块、按住的分段，左边原生，右边 meniscus-glass，浅色与深色">
 
-macOS 27.0 的玻璃面和一组设置表单，每组上面是原生、下面是 meniscus-glass：
+macOS 26.6.2（2x）的玻璃面和一组设置表单，每组上面是原生、下面是 meniscus-glass：
 
 <img src="docs/media/native-macos.webp" alt="macOS：SwiftUI 原生的玻璃面和分组表单在上，meniscus-glass 在下，浅色与深色">
 
-两块方形面板，Regular 用 `control` 角色，Clear 用 `control.clear`：前者的材质对着 SwiftUI 的 `.glassEffect()` 拟合，后者对着 `.glassEffect(.clear)`。差距不藏，还看得出来的一处是**深色的 Regular 方形面板比原生亮一些**：128 灰上 iOS 原生 119、这里 133，Mac 原生 125、这里 137。`control` 的色调是按胶囊和圆拟合的，原生的大块方形面板在深色里更暗，这个包还没有按尺寸区分。浅色的 Regular 差 5 级（iOS 198 对 193，Mac 200 对 195），Clear 在两种主题里都只差 0–1 级（iOS 154 对 153，Mac 155 对 155）。
+两块方形面板中，Regular 用 `control` 角色，按 SwiftUI 的 `.glassEffect()` 拟合，Clear 用 `control.clear`，按 `.glassEffect(.clear)` 拟合。
 
-Clear 不只颜色对得上：它几乎不模糊，边上把背景往中间弯，像一圈放大的透镜。按原生截图实测，面上保留的背景细节 iOS 原生 0.37、这里 0.36，Mac 原生 0.31、这里 0.33；边上往里 4pt 处显示的是再往里约 24pt 的背景，原生和这里相差不到 0.3pt。按住时的拇指透镜上下两沿都有阴影。开关上沿往里 8–12pt 处，iOS 原生浅色 19.6、深色 5。上方 iOS 按住对照图所用的版本（#12）分别为 21.9 和 7.4，更新折射和阴影后，[实测](docs/native-ab/ios.md)为 21.4 和 6.9。滑块下沿仍是 13 对 13。
+**深色的 Regular 方形面板比原生亮。** 在上图的 macOS 26.6.2（2x）上，换成 128 灰背景，原生是 65，这里是 137。在 [macOS 27.0（1x）](docs/native-ab/macos.md) 的基线上是 125 对 137，在 [iOS 27.2（3x）](docs/native-ab/ios.md) 上是 119 对 133。`control` 的色调按胶囊和圆拟合，原生的大块方形面板在深色里更暗，这个包还没有按尺寸区分。
 
-另外，Mac 表单的开关是 iOS 的绿色样子，是有意取的（依据见 [docs/controls.md](docs/controls.md) 的"Mac 上取 iOS 样子的几项"）；Mac 的截图来自 1x 屏，所以比 iOS（3x 模拟器）粗。其余差距按严重程度排在 [docs/native-ab/macos.md](docs/native-ab/macos.md) 和 [ios.md](docs/native-ab/ios.md)。
+在 iOS 27.2 和 macOS 27.0 的基线上，浅色的 Regular 都差 5 级（iOS 198 对 193，Mac 200 对 195）。Clear 在两种主题里取整后都与原生相同，iOS 为 154，Mac 为 155。它几乎不模糊，方形面板保留的背景细节，iOS 原生 0.37、这里 0.35，Mac 原生 0.31、这里 0.33。边上往里 4pt 处显示的是再往里约 24pt 的背景，原生和这里相差不到 0.3pt。
+
+按住时，拇指透镜的上下两沿都有阴影。开关上沿往里 8–12pt 处，透镜和背景的亮度差在浅色下是 iOS 原生 19.6 级、这里 21.4 级，深色下分别是 5 级和 6.9 级。滑块下沿两边都是 13 级。
+
+Mac 表单的开关沿用了 iOS 的绿色样式，依据见 [Mac 上取 iOS 样子的几项](docs/controls.md#mac-上取-ios-样子的几项)。
 
 _Apple、macOS、iOS 和 SwiftUI 是 Apple Inc. 的商标。本项目与 Apple 没有关联，也未经 Apple 认可。_
 

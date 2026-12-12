@@ -466,7 +466,10 @@ if (want('folder')) {
     await hold(500)
     await screen.getByRole('button', { name: 'Utilities' }).click()
     await hold(1600)
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.66)
+    await screen
+      .locator('[data-role="scrim.folder"][data-open="true"]')
+      .click({ position: { x: 12, y: box.height / 2 } })
+    await screen.getByRole('dialog', { name: 'Utilities' }).waitFor({ state: 'hidden' })
     await hold(1100)
   })
 }
@@ -526,6 +529,8 @@ const picks: Record<string, { name: string; rows: Row[]; stack?: boolean }[]> = 
         slots: [
           'glass.regular.rect',
           'glass.clear.rect',
+          'glass.regular.capsule',
+          'glass.clear.capsule',
           'glass.container.fusion',
           'glass.regular.circle',
           'form.grouped',
