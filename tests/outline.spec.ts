@@ -406,6 +406,29 @@ async function glassAt(
   })
 }
 
+/*
+ * Holds the decoding of every image made from here on (Lens.decoded) until the function it returns
+ * is called: each waits for its own decode and for that one release, however late either comes.
+ * The page's pixels cannot be read meanwhile (greens decodes the screenshot).
+ */
+async function holdDecodes(page: Page) {
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode
+    let release = () => {}
+    const released = new Promise<void>((resolve) => (release = resolve))
+    HTMLImageElement.prototype.decode = function () {
+      return Promise.all([decode.call(this), released]).then(() => {})
+    }
+    Object.assign(window, {
+      letDecode() {
+        HTMLImageElement.prototype.decode = decode
+        release()
+      },
+    })
+  })
+  return () => page.evaluate(() => (window as unknown as { letDecode(): void }).letDecode())
+}
+
 // The page's device pixels over a box (pt): the green channel, row by row. Read off the whole
 // page: a capture clipped to a box that leaves out a glass's top left draws it without its filter.
 async function greens(page: Page, box: { x: number; y: number; width: number; height: number }) {
@@ -936,15 +959,7 @@ test('5. resized, a capsule shows its old size until its new maps are decoded, t
         return { path: Math.max(...xs), filter: filter && Number(filter.getAttribute('width')) }
       }),
     )
-  // Images decode only once the test lets them.
-  await page.evaluate(() => {
-    const held: (() => void)[] = [],
-      decode = HTMLImageElement.prototype.decode
-    Object.assign(window, { held, decode })
-    HTMLImageElement.prototype.decode = function () {
-      return decode.call(this).then(() => new Promise<void>((resolve) => held.push(resolve)))
-    }
-  })
+  const release = await holdDecodes(page)
   await page.evaluate(() => {
     for (const id of ['shared', 'own']) {
       const style = document.getElementById(id)!.style
@@ -956,14 +971,7 @@ test('5. resized, a capsule shows its old size until its new maps are decoded, t
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
   const meanwhile = await state()
-  await page.evaluate(() => {
-    const { held, decode } = window as unknown as {
-      held: (() => void)[]
-      decode: HTMLImageElement['decode']
-    }
-    HTMLImageElement.prototype.decode = decode
-    for (const resolve of held.splice(0)) resolve()
-  })
+  await release()
   await expect.poll(state).toEqual([
     { path: 61, filter: 61 },
     { path: 61, filter: 61 },
