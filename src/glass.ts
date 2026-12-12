@@ -403,6 +403,17 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     ] as const
   }
   let live = true
+  // The animations of its corners it was last laid for, running or held where they ended: as one
+  // ends, is cancelled or is replaced by another (its held end gone), its corners are read again.
+  let watched: Animation[] = []
+  const reread = () => sync()
+  const watch = (animations: Animation[]) => {
+    for (const type of ['finish', 'cancel', 'remove']) {
+      for (const animation of watched) animation.removeEventListener(type, reread)
+      for (const animation of animations) animation.addEventListener(type, reread)
+    }
+    watched = animations
+  }
   sync = () => {
     // Without transparency nothing bends; a control at rest is quiet, as in Apple's glass.
     if (opaque() || (dynamic && !strength)) return quiet()
@@ -411,19 +422,17 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     if (!w || !h) return
     // A pane growing out of a button has a far larger corner mid-flight, an ellipse's: until it
     // lands it is round, its maps taking the corner it grows into, so it bends from its first
-    // frame; landed (or stopped), its corners are read again. One that has landed and is held
-    // there is read as it is.
-    const growing = element
-        .getAnimations()
-        .find(
-          (animation) =>
-            animation.playState !== 'finished' &&
-            animation.effect instanceof KeyframeEffect &&
-            'borderRadius' in (animation.effect.getKeyframes().at(-1) ?? {}),
-        ),
+    // frame. One that has landed and is held there is read as it is.
+    const corners = element
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.effect instanceof KeyframeEffect &&
+          'borderRadius' in (animation.effect.getKeyframes().at(-1) ?? {}),
+      )
+    watch(corners)
+    const growing = corners.find((animation) => animation.playState !== 'finished'),
       landing = (growing?.effect as KeyframeEffect | undefined)?.getKeyframes().at(-1)!.borderRadius
-    const landed = () => live && sync()
-    void growing?.finished.then(landed, landed)
     // Corners one radius draws (alike and circular, as CSS draws them over this box) turn as the
     // material's do; any others keep the shape CSS gives them (no `border-shape`), and the lens
     // takes the arc of the first corner's radius, as a round corner's does.
@@ -524,6 +533,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   sync()
   glass.dispose = () => {
     live = false
+    watch([])
     unfollow?.()
     resize.disconnect()
     appearance.disconnect()
