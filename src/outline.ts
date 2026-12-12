@@ -17,6 +17,7 @@
  * way from the one to the other, (h/R − 1)/(reach − 1) for a half side h: its straight part, if
  * any, starts where the shoulder ends.
  */
+import { supports } from './environment.js'
 import type { Material } from './material.js'
 
 export type Corner = 'round' | 'continuous'
@@ -334,11 +335,11 @@ function continuousPath(hx: number, hy: number, pieces: readonly Piece[]) {
       .join(' ') + ' Z'
   )
 }
-/** Whether the browser draws an element to a path of its own (`border-shape`). */
-let shapes: boolean | undefined
-export const drawsShapes = () =>
-  (shapes ??= typeof CSS !== 'undefined' && CSS.supports('border-shape', 'path("M 0 0 H 1 V 1 Z")'))
-
-/** How a material's glass turns its corners, where the browser can draw the element so. */
+/**
+ * How a material's glass turns its corners, where the browser can draw the element so (to a path
+ * of its own: `border-shape`).
+ */
 export const cornerOf = (material: Material): Corner =>
-  material.corner === 'continuous' && drawsShapes() ? 'continuous' : 'round'
+  material.corner === 'continuous' && supports('border-shape', 'path("M 0 0 H 1 V 1 Z")')
+    ? 'continuous'
+    : 'round'

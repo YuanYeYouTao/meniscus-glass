@@ -4,6 +4,7 @@ import {
   gpuCompositing,
   opaque,
   reducedMotion,
+  supports,
   theme,
 } from './environment.js'
 import { installGlassFilters } from './filters.js'
@@ -71,7 +72,7 @@ export function attachGlassGroup(group: HTMLElement, options: GroupOptions): Gla
     },
     dispose() {},
   }
-  if (!CSS.supports('backdrop-filter', 'url(#glass)')) return handle
+  if (!supports('backdrop-filter', 'url(#glass)')) return handle
   installGlassFilters()
   const root = document.documentElement
   // Without GPU compositing it keeps its blur, colour, rim and outline, and does not bend.

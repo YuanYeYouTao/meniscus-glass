@@ -4,6 +4,7 @@ import {
   gpuCompositing,
   opaque,
   reducedMotion,
+  supports,
   theme,
 } from './environment.js'
 import { installGlassFilters } from './filters.js'
@@ -131,7 +132,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     },
     dispose() {},
   }
-  if (!CSS.supports('backdrop-filter', 'url(#glass)')) return glass
+  if (!supports('backdrop-filter', 'url(#glass)')) return glass
   if (options.drawnOnGlass) {
     let on = false
     for (let node = element.parentElement; node && !on; node = node.parentElement)

@@ -37,6 +37,10 @@ export function setGlassEnvironment(environment: Partial<GlassEnvironment>) {
   for (const [key, value] of Object.entries(environment)) data[key] = String(value)
 }
 
+/** Whether the browser takes `value` for `property`; false where it cannot say (no `CSS.supports`). */
+export const supports = (property: string, value: string) =>
+  typeof globalThis.CSS?.supports === 'function' && CSS.supports(property, value)
+
 export const theme = (): 'light' | 'dark' =>
   document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 export const glassTint = () => Number(document.documentElement.dataset.glassTint ?? 0.49)
