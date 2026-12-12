@@ -183,6 +183,21 @@ output {
 .anchored {
   width: 200px;
 }
+/* A scroller with nothing to scroll, its controls against its foot (case edge); or the page's. */
+.edge {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  width: 320px;
+  height: 100px;
+  overflow: auto;
+}
+.edge[data-page='true'] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  overflow: visible;
+}
 .regions {
   width: 440px;
 }
