@@ -196,10 +196,12 @@
    to a disabled item (before it, it, after it), not by a :has() on the segment followed by `> *`:
    Chromium keeps one invalidation set for every :has() in the page, and that `> *` would make it
    restyle the whole subtree of any :has() anchor (a host's `body:has(dialog:modal)`) on each
-   keystroke or dialog. The selection is faded, not the layer it lies in (below): faded as a
-   layer, it and the labels beside it are drawn a level off. */
+   keystroke or dialog. The selection and the plate its glass lies on while held (plate.ts) are
+   faded, not the layers they lie in (below): faded as a layer, they and the labels beside them
+   are drawn a level off. */
 .meniscus-glass-segment > button:has(~ button:disabled),
 .meniscus-glass-segment > :has(~ button:disabled) > .meniscus-glass-segment-thumb,
+.meniscus-glass-segment > :has(~ button:disabled) [data-glass-plate],
 .meniscus-glass-segment > button:disabled,
 .meniscus-glass-segment > button:disabled ~ * {
   opacity: 0.4;
