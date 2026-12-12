@@ -925,6 +925,48 @@ test('3. a corner held where its animation ended is read again as that end goes 
   evidence.heldEndGone = await both()
 })
 
+test('3. a pane already shown, grown again out of a round button, is round until it lands', async ({
+  page,
+}) => {
+  // A pane of a capsule's glass, shown and drawn to iOS's outline, then grown out of a round
+  // button just pressed (emerge.ts) and held halfway: meanwhile it is drawn to the corners CSS
+  // animates (no `border-shape`); let go, it lands in iOS's outline again.
+  await fixture(page)
+  await glassAt(page, 'regrown', { x: 40, y: 60, width: 200, height: 100 }, { radius: '20px' })
+  // Whether it is drawn to a path.
+  const shaped = () =>
+    page.evaluate(() =>
+      document
+        .getElementById('regrown')!
+        .style.getPropertyValue('border-shape')
+        .startsWith('path('),
+    )
+  await expect.poll(shaped, { timeout: 5000 }).toBe(true)
+  await page.evaluate(() => {
+    const { emerge } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    delete document.documentElement.dataset.motion
+    const button = document.createElement('button'),
+      pane = document.getElementById('regrown')!
+    button.style.cssText =
+      'position:fixed;z-index:1001;left:40px;top:300px;width:50px;height:50px;border-radius:25px'
+    document.body.append(button)
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    emerge(pane)
+    for (const animation of pane.getAnimations()) {
+      animation.pause()
+      animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
+    }
+  })
+  await expect.poll(shaped, { timeout: 5000 }).toBe(false)
+  const midway = await shaped()
+  await page.evaluate(() => {
+    for (const animation of document.getElementById('regrown')!.getAnimations()) animation.finish()
+  })
+  await expect.poll(shaped, { timeout: 5000 }).toBe(true)
+  evidence.regrown = { midway, landed: await shaped() }
+})
+
 test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
   await open(page, 'buttons', { platform: 'macos' })
   const button = page.getByRole('button', { name: 'Capsule' })
