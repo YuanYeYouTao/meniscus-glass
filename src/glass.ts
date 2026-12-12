@@ -204,7 +204,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   // Glass that made the filter it shares bends it; the rest show it as it is bent.
   let sharing: string | undefined,
     mine = true,
-    alone = dynamic || plated || !!options.made || strength !== 1
+    alone = dynamic || plated || strength !== 1
   const release = () => {
     const entry = sharing === undefined ? undefined : sharedFilters.get(sharing)
     if (entry && --entry.users === 0) {
@@ -246,7 +246,8 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
   let size = '',
     unfollow: (() => void) | undefined,
     shown = false,
-    first = typeof options.made === 'function' ? undefined : options.made
+    // Only a dynamic glass's maps are made for a size of their own.
+    first = dynamic && typeof options.made !== 'function' ? options.made : undefined
   // Lays the current pieces over a glass `w` by `h`; a plate's whole map, made for `made`, with
   // its shape's part on the shape and its margin around it.
   const layout = (w: number, h: number) => {
@@ -364,7 +365,10 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     // are made for that first size too, whatever size the control is caught at then.
     if (next !== size && !(dynamic && size)) {
       // Glass sharing a filter that is already shown does not bend it in again.
-      const newly = take(`${identityOf(material)}/${bending}/${next}/${look}/${space}`)
+      // The screen's ratio too: the maps are painted for its device pixels.
+      const newly = take(
+        `${identityOf(material)}/${turning}/${bending}/${next}/${devicePixelRatio}/${look}/${space}`,
+      )
       if (!shown && !dynamic && bending && newly) materialise()
       shown = true
       if (dynamic)
@@ -375,7 +379,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
         }
       made = first ?? { width: w, height: h }
       current = first
-        ? lens(first.width, first.height, first.radius, material, look, space)
+        ? lens(first.width, first.height, first.radius, material, look, space, turning)
         : lens(w, h, r, material, look, space, turning)
       filter!.assemble(current)
       if (plated && !plate) {

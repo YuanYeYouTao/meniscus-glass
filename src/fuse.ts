@@ -126,9 +126,10 @@ export function fuse(
   space: string | undefined,
 ): Fused {
   // The device's own ratio, not only the map's scale: a rim's band is a device pixel wide.
-  const key = `${devicePixelRatio}/${space}/${look}/${spacing}/${materialKey(material)}/${shapes
-    .map((shape) => [shape.x, shape.y, shape.width, shape.height, shape.radius].join(','))
-    .join(';')}`
+  const turning = cornerOf(material),
+    key = `${devicePixelRatio}/${space}/${look}/${spacing}/${turning}/${materialKey(material)}/${shapes
+      .map((shape) => [shape.x, shape.y, shape.width, shape.height, shape.radius].join(','))
+      .join(';')}`
   const cached = fusions.get(key)
   if (cached) {
     // Most recently used last: the least recently used leaves first.
@@ -149,7 +150,7 @@ export function fuse(
       height:
         Math.ceil(Math.max(...shapes.map((member) => member.y + member.height)) + margin) - top,
     }
-  const result = paintFused(shapes, spacing, material, look, space, box)
+  const result = paintFused(shapes, spacing, material, turning, look, space, box)
   fusions.set(key, result)
   if (fusions.size > keptFusions) fusions.delete(fusions.keys().next().value!)
   return result
@@ -160,6 +161,7 @@ function paintFused(
   shapes: readonly Shape[],
   spacing: number,
   material: Material,
+  turning: Corner,
   look: 'light' | 'dark',
   space: string | undefined,
   box: Fused['box'],
@@ -194,7 +196,7 @@ function paintFused(
   // Each member's field, and the rounder shape's whose normal its bend follows (`turned`), as far
   // out as another's may join it.
   const fields = shapes.map((member) =>
-      fieldOf(member, member.radius, cornerOf(material), depth + 1, 1.25 * spacing + 2),
+      fieldOf(member, member.radius, turning, depth + 1, 1.25 * spacing + 2),
     ),
     squarer = bend?.corner,
     turned = shapes.map((member) =>

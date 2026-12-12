@@ -9,7 +9,7 @@ import {
   type Rim,
   type RimTable,
 } from './material.js'
-import { outline, type Corner } from './outline.js'
+import { cornerOf, outline, type Corner } from './outline.js'
 
 /*
  * The lens (material.ts: Bend): the bend always samples from further inside, along the inward
@@ -133,12 +133,12 @@ const lenses = new Map<string, Lens>(),
 // whatever its rim, one every screen's colours hold.
 export const mixRest = 0.25
 // What a material's maps are painted from (here and fuse.ts), written once: its bend, its colours'
-// parting, its whole rim and how its corners turn.
+// parting and its whole rim. How its corners turn, which may change in place, is each key's own.
 const keys = new WeakMap<Material, string>()
 export const materialKey = (material: Material) => {
   let key = keys.get(material)
   if (key === undefined) {
-    key = JSON.stringify([material.bend, material.dispersion, material.rim, material.corner])
+    key = JSON.stringify([material.bend, material.dispersion, material.rim])
     keys.set(material, key)
   }
   return key
@@ -272,7 +272,7 @@ export function lens(
   material: Material,
   look: 'light' | 'dark',
   space: string | undefined,
-  corner: Corner = 'round',
+  corner: Corner = cornerOf(material),
 ): Lens {
   const bend = material.bend,
     rim = rimDrawn(material, width, height) ? material.rim : undefined
