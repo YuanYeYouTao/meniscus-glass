@@ -31,7 +31,9 @@ import { carried, expectRole, open, pixel, slowFrames } from './helpers.js'
  *      of its height it does not leave and unlock, let go before it does not come back; on macOS
  *      it is never glass; with its frames about 150ms apart (a runner that composites that slowly
  *      under its full-screen glass, as CI's does at times), let go past a third it does not
- *      unlock within 1.5 s (its spring settles in 0.75 s of the clock);
+ *      unlock within 1.5 s (its spring settles in 0.75 s of the clock); let go before a third with
+ *      its next frames late (the first 450ms after, the next 900ms after that: the first finds it
+ *      just past rest, the next at rest), back at rest it is still glass;
  *   8. a scrim is not its glass on iOS (each of the four), or is glass on macOS; closed, it is
  *      still shown or takes presses;
  *   9. a pill is not the `pill` glass; page dots are not named for the page shown, or the current
@@ -270,6 +272,38 @@ test('7. the lock sheet unlocks on the clock when its frames come slowly (ios)',
   await page.mouse.up()
   await expect(log(page)).toHaveText('unlocked', { timeout: 1500 })
   evidence['lock/slow'] = { unlocked: Date.now() - start }
+})
+
+test('7. the lock sheet stops being glass when its frames come late (ios)', async ({ page }) => {
+  await open(page, 'locksheet', { platform: 'ios' })
+  const sheet = page.getByRole('region', { name: 'Lock screen' }),
+    glass = sheet.locator('> [data-role="lock.sheet"]')
+  const box = (await sheet.boundingBox())!
+  const x = box.x + box.width / 2,
+    y = box.y + box.height - 40
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y - box.height / 5, { steps: 8 })
+  await expect(glass).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+  // Let go, the next frame comes 450ms later and the one after it 900ms after that (held after
+  // the sheet's own pointerup, added at the press, has set its spring going).
+  await page.evaluate(() => {
+    const hold = (ms: number) => {
+      const until = performance.now() + ms
+      while (performance.now() < until);
+    }
+    addEventListener(
+      'pointerup',
+      () => {
+        hold(450)
+        requestAnimationFrame(() => hold(900))
+      },
+      { once: true },
+    )
+  })
+  await page.mouse.up()
+  await expect.poll(async () => (await sheet.boundingBox())!.y, { timeout: 6000 }).toBe(box.y)
+  await expect(glass).not.toHaveAttribute('data-refracting', { timeout: 3000 })
 })
 
 for (const platform of platforms)
