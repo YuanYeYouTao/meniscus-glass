@@ -196,11 +196,24 @@
    to a disabled item (before it, it, after it), not by a :has() on the segment followed by `> *`:
    Chromium keeps one invalidation set for every :has() in the page, and that `> *` would make it
    restyle the whole subtree of any :has() anchor (a host's `body:has(dialog:modal)`) on each
-   keystroke or dialog. */
-.meniscus-glass-segment > :has(~ button:disabled),
+   keystroke or dialog. The selection is faded, not the layer it lies in (below): faded as a
+   layer, it and the labels beside it are drawn a level off. */
+.meniscus-glass-segment > button:has(~ button:disabled),
+.meniscus-glass-segment > :has(~ button:disabled) > .meniscus-glass-segment-thumb,
 .meniscus-glass-segment > button:disabled,
 .meniscus-glass-segment > button:disabled ~ * {
   opacity: 0.4;
+}
+/* Held, the selection swells past the control: drawn there, not laid out there, so that a scroller
+   round the control never scrolls further for it (#21). It lies in a layer of the control's size
+   whose layout it does not leave; the control itself keeps the baseline its labels give it, which
+   `contain: layout` on it would take away. */
+.meniscus-glass-segment-lens {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  contain: layout;
+  pointer-events: none;
 }
 /* The selection (react/controls.tsx gives its size): a chip that clears into the lens (glass.ts)
    while held. */
@@ -322,10 +335,10 @@
 .meniscus-glass-slider > .meniscus-glass-shade {
   translate: 0 5px;
 }
-/* Held, a thumb reaches past its control and its shadow's box further (and a switch's glass lays
-   a plate past it, kept once let go): drawn there, not laid out there, so that a scroller round
-   the control never scrolls further for it (#18). Its children all lie absolutely within it: it
-   had no baseline of its own to lose, and it lines up with text as before. */
+/* Held, a thumb reaches past its control and its shadow's box further: drawn there, not laid out
+   there, so that a scroller round the control never scrolls further for it (#18; a glass's plate
+   never lays out past it, plate.ts). Its children all lie absolutely within it: it had no
+   baseline of its own to lose, and it lines up with text as before. */
 :is(.meniscus-glass-toggle, .meniscus-glass-slider) {
   contain: layout;
 }
