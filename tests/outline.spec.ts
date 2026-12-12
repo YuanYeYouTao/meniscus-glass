@@ -783,6 +783,52 @@ test('3. corners one radius cannot draw keep the shape CSS gives them', async ({
   ])
 })
 
+test('3. a pane grown out of a round button takes the shape it lands in', async ({ page }) => {
+  // A pane of a capsule's glass grown out of a round button just pressed (emerge.ts: mid-flight its
+  // corners are ellipses): landed, the pane whose corners are circles is drawn to iOS's outline,
+  // and the one whose corners are ellipses keeps the shape CSS gives it.
+  await fixture(page)
+  await page.evaluate(() => delete document.documentElement.dataset.motion)
+  const shapes: Record<string, string> = {}
+  for (const [id, radius, shape] of [
+    ['circles', '20px', /^path\(/],
+    ['ellipses', '40px / 20px', /^$/],
+  ] as const) {
+    await page.evaluate(
+      async ([id, radius]) => {
+        const { attachGlass, emerge } = (
+          window as unknown as { meniscus: typeof import('../src/index.js') }
+        ).meniscus
+        const button = document.createElement('button')
+        button.style.cssText =
+          'position:fixed;z-index:1001;left:40px;top:300px;width:50px;height:50px;border-radius:25px'
+        document.body.append(button)
+        button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        const pane = document.createElement('div')
+        pane.id = id
+        pane.dataset.glass = ''
+        pane.style.cssText = `position:fixed;z-index:1001;left:40px;top:60px;width:200px;height:100px;border-radius:${radius};backdrop-filter:var(--glass-regular)`
+        document.body.append(pane)
+        attachGlass(pane, { material: 'ios.app.button' })
+        emerge(pane)
+        await Promise.all(pane.getAnimations().map((animation) => animation.finished))
+        button.remove()
+      },
+      [id, radius] as const,
+    )
+    await refracting(page, id)
+    const read = () =>
+      page.evaluate((id) => document.getElementById(id)!.style.getPropertyValue('border-shape'), id)
+    // Its new maps decoded, and still so ten frames on.
+    await expect.poll(read, { timeout: 5000 }).toMatch(shape)
+    await frames(page, 10)
+    shapes[id] = await read()
+    expect(shapes[id]).toMatch(shape)
+    await page.evaluate((id) => document.getElementById(id)!.remove(), id)
+  }
+  evidence.landed = shapes
+})
+
 test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
   await open(page, 'buttons', { platform: 'macos' })
   const button = page.getByRole('button', { name: 'Capsule' })
