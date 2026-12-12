@@ -11,7 +11,10 @@ import { open } from './helpers.js'
  *   1. the outline is not iOS's: a capsule's side bends from other than 1.52866 radii from its end,
  *      or its shoulder leaves the measured curve (its points, read off iOS's glass) by more than a
  *      thousandth of a radius; a side as long as its radius is not a circle's half; a side between
- *      the two is not between them; a corner of no radius is not square;
+ *      the two is not between them; a corner of no radius is not square; at any size (one with no
+ *      straight stretch, one as long as its corners bend it, a tiny one, a tall one) a point's side
+ *      of it is not the side its own path puts it on, or depends on the points read before it; a
+ *      group of one such glass covers a pixel outside it;
  *   2. an iOS glass capsule is drawn to the circle's arc: where the arc and iOS's outline are more
  *      than three quarters of a device pixel apart, over flat grey its glass shows inside iOS's
  *      outline, or its own outside it (a material with no lines outside: the grey within a level;
@@ -140,6 +143,194 @@ test('1. the outline is iOS’s: an arc between shoulders, a capsule’s ends ro
   expect(lengths.near.most).toBeLessThan(lengths.between.most)
   expect(lengths.between.most).toBeLessThan(lengths.capsule.most)
   expect(lengths.capsule.most).toBeGreaterThan(0.015)
+})
+
+// The outline's own path (from its box's top left), its cubics each cut into 32 chords: a polygon
+// about its middle, within a millionth of a radius of the path.
+function polygon(path: string, w: number, h: number) {
+  const numbers = path.match(/[A-Z]|-?[\d.]+(?:e-?\d+)?/g)!,
+    points: [number, number][] = []
+  let at: [number, number] = [0, 0]
+  for (let k = 0; k < numbers.length;) {
+    const command = numbers[k++]!,
+      read = (): [number, number] => [Number(numbers[k++]) - w / 2, Number(numbers[k++]) - h / 2]
+    if (command === 'M' || command === 'L') points.push((at = read()))
+    else if (command === 'C') {
+      const [p0, p1, p2, p3] = [at, read(), read(), read()]
+      for (let n = 1; n <= 32; n++) {
+        const t = n / 32,
+          s = 1 - t
+        points.push(
+          [0, 1].map(
+            (c) =>
+              s * s * s * p0[c]! +
+              3 * s * s * t * p1[c]! +
+              3 * s * t * t * p2[c]! +
+              t * t * t * p3[c]!,
+          ) as [number, number],
+        )
+      }
+      at = p3
+    }
+  }
+  return points
+}
+// How far (x, y) lies outside the polygon (negative within): its nearest chord's distance, within
+// where a ray from it to the right crosses it an odd number of times.
+function signed(points: readonly [number, number][], x: number, y: number) {
+  let nearest = Infinity
+  for (let k = 0, j = points.length - 1; k < points.length; j = k++) {
+    const [ax, ay] = points[j]!,
+      [bx, by] = points[k]!,
+      ex = bx - ax,
+      ey = by - ay,
+      t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1)))
+    nearest = Math.min(nearest, Math.hypot(x - ax - t * ex, y - ay - t * ey))
+  }
+  return within(points, x, y) ? -nearest : nearest
+}
+// Whether (x, y) lies within the polygon: a ray from it to the right crosses it an odd number of
+// times.
+function within(points: readonly [number, number][], x: number, y: number) {
+  let odd = false
+  for (let k = 0, j = points.length - 1; k < points.length; j = k++) {
+    const [ax, ay] = points[k]!,
+      [bx, by] = points[j]!
+    if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) odd = !odd
+  }
+  return odd
+}
+// Sizes of every kind: the review's (no straight stretch, its bend a hair past its half side), as
+// long as its corners bend it, just longer and shorter, a circle's end, tiny, tall and wide, a
+// corner of almost no radius; and a few hundred more, drawn at random.
+function sizes() {
+  const list: [number, number, number][] = [
+    [61, 44, 22],
+    [60, 44, 22],
+    [45, 44, 22],
+    [2 * reach * 22, 44, 22],
+    [2 * reach * 22 * (1 + 1e-12), 44, 22],
+    [2 * reach * 22 * (1 - 1e-12), 44, 22],
+    [2 * reach * 22 * (1 + 1e-6), 44, 22],
+    [91 + 2 / 3, 50 + 1 / 3, 25 + 1 / 6],
+    [1, 1.5, 0.5],
+    [2, 1.5, 0.7],
+    [0.5, 3, 0.25],
+    [20, 300, 10],
+    [300, 20, 10],
+    [100, 40, 0.001],
+    [4.5, 2, 1],
+  ]
+  let seed = 20
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+  for (let n = 0; n < 300; n++) {
+    const w = 0.5 * 480 ** random(),
+      h = 0.5 * 480 ** random(),
+      half = Math.min(w, h) / 2
+    list.push([w, h, random() < 0.5 ? half : half * random()])
+  }
+  return list
+}
+
+test('1. its field is a pure function of the point, on the side its path puts it', () => {
+  const wrong: unknown[] = [],
+    unsteady: unknown[] = []
+  let read = 0
+  for (const [w, h, r] of sizes()) {
+    const shape = outline(w, h, r, 'continuous'),
+      path = shape.path()
+    if (!path) continue
+    const points = polygon(path, w, h),
+      // The chords' own error, and the path's numbers (written to 4 places).
+      tolerance = 2e-4 * r + 1e-4
+    // A grid over it and past it, points either side of its path a fiftieth of a radius off, and
+    // the ends of its middle lines just outside and inside.
+    const probes: [number, number][] = []
+    for (let i = 0; i <= 14; i++)
+      for (let j = 0; j <= 14; j++)
+        probes.push([
+          (i / 7 - 1) * (w / 2 + 0.1 * r + 0.01),
+          (j / 7 - 1) * (h / 2 + 0.1 * r + 0.01),
+        ])
+    for (let k = 0; k < points.length; k += 7) {
+      const [ax, ay] = points[k]!,
+        [bx, by] = points[(k + 1) % points.length]!,
+        length = Math.hypot(bx - ax, by - ay)
+      if (!length) continue
+      const nx = (by - ay) / length,
+        ny = -(bx - ax) / length,
+        off = 0.02 * r
+      probes.push([ax + nx * off, ay + ny * off], [ax - nx * off, ay - ny * off])
+    }
+    for (const off of [0.25, -0.25, 0.01 * r, -0.01 * r])
+      probes.push([0, h / 2 + off], [0, -h / 2 - off], [w / 2 + off, 0], [-w / 2 - off, 0])
+    const forward = probes.map(([x, y]) => shape.field(x, y)),
+      backward = probes
+        .slice()
+        .reverse()
+        .map(([x, y]) => shape.field(x, y))
+        .reverse()
+    probes.forEach(([x, y], k) => {
+      read++
+      const [d] = forward[k]!
+      if (forward[k]!.some((value, c) => !Object.is(value, backward[k]![c])))
+        unsteady.push({ w, h, r, x, y, forward: forward[k], backward: backward[k] })
+      if (Math.abs(d) > tolerance && d < 0 !== within(points, x, y))
+        wrong.push({ w, h, r, x, y, d })
+    })
+  }
+  evidence.pure = { read, wrong: wrong.slice(0, 20), unsteady: unsteady.slice(0, 20) }
+  expect(read).toBeGreaterThan(100000)
+  expect(wrong).toEqual([])
+  expect(unsteady).toEqual([])
+})
+
+test('1. a group of one glass with no straight stretch covers nothing outside it', async ({
+  page,
+}) => {
+  await open(page, 'buttons', { platform: 'ios' })
+  const [w, h, r] = [61, 44, 22],
+    read = await page.evaluate(
+      async ([w, h, r]) => {
+        const { fuse, materials } = (
+          window as unknown as { meniscus: typeof import('../src/index.js') }
+        ).meniscus
+        const fused = fuse(
+            [{ x: 0, y: 0, width: w, height: h, radius: r }],
+            0,
+            materials['ios.app.button'],
+            'light',
+            undefined,
+          ),
+          image = new Image()
+        image.src = fused.cut!.pieces[0]!.href
+        await image.decode()
+        const canvas = new OffscreenCanvas(image.width, image.height),
+          context = canvas.getContext('2d')!
+        context.drawImage(image, 0, 0)
+        const data = context.getImageData(0, 0, image.width, image.height).data
+        return {
+          box: fused.box,
+          width: image.width,
+          alpha: Array.from({ length: image.width * image.height }, (_, k) => data[k * 4 + 3]!),
+        }
+      },
+      [w, h, r] as const,
+    )
+  const points = polygon(outline(w, h, r, 'continuous').path()!, w, h),
+    scale = 3,
+    outside: unknown[] = []
+  read.alpha.forEach((alpha, k) => {
+    const x = read.box.x + ((k % read.width) + 0.5) / scale - w / 2,
+      y = read.box.y + (Math.floor(k / read.width) + 0.5) / scale - h / 2
+    // A pixel whose centre lies half a pixel and more outside is not covered at all.
+    if (!alpha) return
+    const d = signed(points, x, y)
+    if (d * scale >= 0.5 + 1e-6) outside.push({ x, y, d, alpha })
+  })
+  evidence.fusedOne = { pixels: read.alpha.length, outside: outside.slice(0, 20) }
+  expect(read.alpha.length).toBeGreaterThan(10000)
+  expect(outside).toEqual([])
 })
 
 // Flat grey over the page, and glass over it: a capsule w by h at (x, y) of `material` (as
