@@ -622,6 +622,48 @@ test('2. made, or of a material changed in place, each glass takes its own outli
   })
 })
 
+test('2. glass laid after the screen changed shares no filter painted for the other', async ({
+  page,
+}) => {
+  await fixture(page)
+  // Two glasses of one material (by name) and size, the second laid on a 2x screen.
+  const lay = (id: string, x: number) =>
+    page.evaluate(
+      ([id, x]) => {
+        const { attachGlass } = (
+          window as unknown as { meniscus: typeof import('../src/index.js') }
+        ).meniscus
+        const element = document.createElement('div')
+        element.id = id
+        element.dataset.glass = ''
+        element.style.cssText = `position:fixed;z-index:1001;left:${x}px;top:60px;width:91px;height:50px;border-radius:25px;backdrop-filter:var(--glass-regular)`
+        document.body.append(element)
+        attachGlass(element, { material: 'ios.app.button' })
+      },
+      [id, x] as const,
+    )
+  await lay('before', 40)
+  const client = await page.context().newCDPSession(page)
+  await client.send('Emulation.setDeviceMetricsOverride', {
+    width: 1100,
+    height: 720,
+    deviceScaleFactor: 2,
+    mobile: false,
+  })
+  await lay('after', 240)
+  for (const id of ['before', 'after'])
+    await expect(page.locator(`#${id}`)).toHaveAttribute('data-refracting', 'true', {
+      timeout: 5000,
+    })
+  const filters = await page.evaluate(() =>
+    ['before', 'after'].map((id) =>
+      document.getElementById(id)!.style.getPropertyValue('--refract'),
+    ),
+  )
+  evidence.screens = filters
+  expect(filters[0]).not.toBe(filters[1])
+})
+
 test('3. an iOS glass circle is drawn as it was', async ({ page }) => {
   await fixture(page)
   const box = { x: 40, y: 60, width: 120, height: 120 }
