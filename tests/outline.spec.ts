@@ -1290,6 +1290,64 @@ test('5. glass laid on a filter its maker was resized away from as it bent in be
     expect(Math.min(...scales.split(' ').map(Number))).toBeGreaterThan(0)
 })
 
+test('5. a capsule’s leaving copy keeps its own cut as the capsule is made shorter', async ({
+  page,
+}) => {
+  // A 144 by 50 capsule of a strength of its own (its filter its own, laid again as it is
+  // resized) withdrawn (emerge.ts), its leaving copy held where it starts; the capsule then moved
+  // off the copy and made 100 long: the copy's right end shows as it did.
+  await fixture(page)
+  await page.evaluate(() => {
+    const { attachGlass } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    const element = document.createElement('div')
+    element.id = 'withdrawn'
+    element.dataset.glass = ''
+    element.style.cssText =
+      'position:fixed;z-index:1001;left:40px;top:60px;width:144px;height:50px;border-radius:25px;backdrop-filter:var(--glass-regular)'
+    document.body.append(element)
+    attachGlass(element, { material: 'ios.app.button', strength: 0.8 })
+  })
+  await refracting(page, 'withdrawn')
+  await page.evaluate(() => {
+    const { withdraw } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    delete document.documentElement.dataset.motion
+    const pane = document.getElementById('withdrawn')!
+    withdraw(pane)
+    for (const animation of document
+      .querySelector<HTMLElement>('[data-withdrawing]')!
+      .getAnimations()) {
+      animation.pause()
+      animation.currentTime = 0
+    }
+    pane.style.top = '300px'
+  })
+  // The copy's right end and the lines outside it.
+  const end = { x: 112, y: 54, width: 78, height: 62 },
+    before = await settled(page, end)
+  await page.evaluate(() => (document.getElementById('withdrawn')!.style.width = '100px'))
+  const longest = () =>
+    page.evaluate(() =>
+      Math.max(
+        ...(
+          document
+            .getElementById('withdrawn')!
+            .style.getPropertyValue('border-shape')
+            .match(/-?[\d.]+/g) ?? []
+        )
+          .map(Number)
+          .filter((_, n) => n % 2 === 0),
+      ),
+    )
+  await expect.poll(longest, { timeout: 5000 }).toBe(100)
+  const after = await settled(page, end)
+  let differing = 0
+  before.forEach((row, j) => row.forEach((level, i) => (differing += +(level !== after[j]![i]))))
+  evidence.leavingCopyCut = { differing }
+  expect(differing).toBe(0)
+})
+
 test('6. leaving its outline, an iOS capsule gives the element back its own style', async ({
   page,
 }) => {
