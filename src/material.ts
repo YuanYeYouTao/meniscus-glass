@@ -399,6 +399,15 @@ export interface Material {
   outside?: Themed<Outside>
   /** Light catches the rim where the pointer is near (rim-light.ts). */
   pointerLight?: boolean
+  /**
+   * How its corners turn (outline.ts): a circle's arc, as the element's border-radius draws it, or
+   * `continuous` (iOS's glass), its sides bending in from further along them. A continuous corner
+   * shapes the glass's lens and rim and the element itself (`border-shape`, which draws its
+   * background, its shadows and its focus ring to that outline: glass.ts), where the browser can
+   * draw it so; elsewhere, and on a glass that grows from a press or shows past its own box, the
+   * arc.
+   */
+  corner?: 'continuous'
 }
 
 /**
