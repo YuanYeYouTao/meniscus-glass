@@ -366,12 +366,37 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     plate.plate.style.backdropFilter = 'none'
     element.style.backdropFilter = own
   }
+  /*
+   * The box a continuous outline's glass takes: the element's own border box as it is laid out,
+   * untransformed (a held control's scale is not its size), to the device pixel: the third of a
+   * point the CSS keeps at 3x included (offsetWidth rounds it away). But no larger than the whole
+   * points Chromium lays a backdrop filter over where it lays the page out in points (a screen it
+   * emulates), which would cut the glass's end off.
+   */
+  const sizeOf = (style: CSSStyleDeclaration) => {
+    if (style.width === 'auto') return [element.offsetWidth, element.offsetHeight] as const
+    const sum = (...names: string[]) =>
+        names.reduce((total, name) => total + parseFloat(style.getPropertyValue(name)), 0),
+      outer = style.boxSizing === 'border-box' ? 0 : 1,
+      device = (length: number) =>
+        Math.min(Math.round(length * devicePixelRatio) / devicePixelRatio, Math.round(length))
+    return [
+      device(
+        sum('width') +
+          outer * sum('padding-left', 'padding-right', 'border-left-width', 'border-right-width'),
+      ),
+      device(
+        sum('height') +
+          outer * sum('padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width'),
+      ),
+    ] as const
+  }
   let live = true
   sync = () => {
     // Without transparency nothing bends; a control at rest is quiet, as in Apple's glass.
     if (opaque() || (dynamic && !strength)) return quiet()
-    const w = element.offsetWidth,
-      h = element.offsetHeight
+    const style = getComputedStyle(element),
+      [w, h] = shaped ? sizeOf(style) : [element.offsetWidth, element.offsetHeight]
     if (!w || !h) return
     // A pane growing out of a button has a far larger corner mid-flight; its maps take the
     // corner it grows into, so it bends from its first frame and nothing changes once it lands.
@@ -386,8 +411,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     // Corners one radius draws (alike and circular, as CSS draws them over this box) turn as the
     // material's do; any others keep the shape CSS gives them (no `border-shape`), and the lens
     // takes the arc of the first corner's radius, as a round corner's does.
-    const style = getComputedStyle(element),
-      circle = turning === 'round' ? undefined : circular(style, w, h),
+    const circle = turning === 'round' ? undefined : circular(style, w, h),
       kind = circle === undefined ? 'round' : turning
     const r =
       circle ??
