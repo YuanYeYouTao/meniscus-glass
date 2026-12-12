@@ -42,8 +42,9 @@ import { open } from './helpers.js'
  *      the bordered fill, or has no 20pt circle of that fill 3 in from its end behind its
  *      chevrons, or is not 24 tall; on iOS its pop-up button draws a circle;
  *   7. a disabled control does not fade as the rest do: what it shows (a button's or a stepper
- *      half's content, a segmented control's items and selection, a checkbox, a field) is not at
- *      0.4 in all (a switch fades as iOS's does: 5); the Mac's disabled slider is not at 0.5 whole
+ *      half's content, a segmented control's items and selection, its selection's glass too when
+ *      it is disabled while held, a checkbox, a field) is not at 0.4 in all (a switch fades as
+ *      iOS's does: 5); the Mac's disabled slider is not at 0.5 whole
  *      as iOS's is (its look iOS's), its fill the accent still; its disabled pop-up button fades,
  *      or its label is not the tertiary label (the text's at 0.26, AppKit's:
  *      scripts/native-ab);
@@ -417,6 +418,28 @@ test('7. every disabled control fades to 0.4', async ({ page }) => {
   const locked = page.getByLabel('Locked mode', { exact: true })
   expect(await shown(locked)).toBe(1)
   expect((await rgba(page, (await style(locked)).colour))[3]).toBe(0.26)
+})
+
+// Held, the selection is glass laid on a plate (plate.ts); disabled then, it springs back to rest
+// with its glass still drawn, which fades with it.
+test('7. a segmented control disabled while held fades its glass to 0.4', async ({ page }) => {
+  await open(page, 'look', { platform: 'ios' })
+  const control = page.getByRole('tablist', { name: 'Range', exact: true }),
+    thumb = control.locator('.meniscus-glass-segment-thumb'),
+    rest = (await thumb.boundingBox())!
+  await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 2)
+  await page.mouse.down()
+  await expect(thumb).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+  await control.evaluate((segment) =>
+    segment.querySelectorAll('button').forEach((item) => (item.disabled = true)),
+  )
+  const read = {
+    selection: await shown(thumb),
+    glass: await shown(control.locator('[data-glass-plate]')),
+  }
+  await page.mouse.up()
+  evidence.disabledHeld = read
+  expect(read).toEqual({ selection: 0.4, glass: 0.4 })
 })
 
 test("8. a row of regular controls is each the platform's size", async ({ page }) => {
