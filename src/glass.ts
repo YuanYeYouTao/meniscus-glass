@@ -9,7 +9,7 @@ import {
   theme,
 } from './environment.js'
 import { installGlassFilters } from './filters.js'
-import { coversAll, lens, place, type Lens } from './lens.js'
+import { coversAll, crestKey, lens, place, type Lens } from './lens.js'
 import {
   blurOf,
   outsideShadow,
@@ -472,9 +472,10 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       const drawing = first
         ? lens(first.width, first.height, first.radius, material, look, space, kind)
         : lens(w, h, r, material, look, space, kind)
+      // Its crest as it is now too, which may change in place (lens.ts: crestKey).
       const key = alone
         ? undefined
-        : `${identityOf(material)}/${turning}/${bending}/${next}/${look}/${space}`
+        : `${identityOf(material)}/${turning}/${bending}/${next}/${look}/${space}/${crestKey(material)}`
       if (!held || held.entry.key !== key || held.entry.lens !== drawing) hold(key, drawing)
       made = first ?? { width: w, height: h }
       if (plated && !plate) {

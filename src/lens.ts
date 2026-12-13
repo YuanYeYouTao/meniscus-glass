@@ -135,16 +135,24 @@ const lenses = new Map<string, Lens>(),
 // whatever its rim, one every screen's colours hold.
 export const mixRest = 0.25
 // What a material's maps are painted from (here and fuse.ts), written once: its bend, its colours'
-// parting and its whole rim. How its corners turn, which may change in place, is each key's own.
+// parting and its rim but its crest. How its corners turn and its rim's crest, which may change in
+// place, are each key's own (crestKey).
 const keys = new WeakMap<Material, string>()
 export const materialKey = (material: Material) => {
   let key = keys.get(material)
   if (key === undefined) {
-    key = JSON.stringify([material.bend, material.dispersion, material.rim])
+    key = JSON.stringify([
+      material.bend,
+      material.dispersion,
+      material.rim && { ...material.rim, crest: undefined },
+    ])
     keys.set(material, key)
   }
   return key
 }
+/** A material's crest (Rim.crest) as it is now: its levels, or nothing. */
+export const crestKey = (material: Material) =>
+  material.rim?.mode === 'table' && material.rim.crest ? JSON.stringify(material.rim.crest) : ''
 // A material with neither bend nor rim (a scrim) has no map.
 const none: Lens = { pieces: [], span: 0, band: 0, pad: 0, decoded: Promise.resolve() }
 // A cut that covers all of the glass (a filter that cuts, for a lens with no cut of its own:
@@ -335,7 +343,7 @@ export function lens(
   // one piece); a bend toward the middle, the colours' too, also needs its short side.
   const laws = [bend?.profile, material.dispersion?.red, material.dispersion?.blue],
     sized = laws.some((law) => law?.law === 'middle' || law?.law === 'sized') ? `/${half}` : ''
-  const key = `${w}/${h}/${across}/${down}/${radius}/${corner}/${scale}/${space}/${look}/${!!rim}/${widths?.band}/${widths?.tail}/${!!crest}${sized}/${materialKey(material)}`
+  const key = `${w}/${h}/${across}/${down}/${radius}/${corner}/${scale}/${space}/${look}/${!!rim}/${widths?.band}/${widths?.tail}/${crest ? crestKey(material) : ''}${sized}/${materialKey(material)}`
   const cached = lenses.get(key)
   if (cached) {
     // Most recently used last: the least recently used leaves first.
