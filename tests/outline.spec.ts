@@ -20,7 +20,8 @@ import { carried, open } from './helpers.js'
  *      outline, or its own outside it (a material with no lines outside: the grey within a level;
  *      the button's own: its line, darker than the grey), or the button is hit outside it; or its
  *      lines darken its shoulder (dark, where none lies along its top: its outermost row, partly
- *      covered, more than 3 levels off the same glass's with no lines);
+ *      covered, more than 3 levels off the same glass's with no lines); or glass shown as the
+ *      screen's ratio changes, or laid after, carries maps painted for another ratio;
  *   3. a circle is drawn otherwise than it was: an iOS glass circle's pixels differ from those of
  *      the same glass with round corners, or it is given a shape of its own;
  *   4. the Mac's capsule leaves its arc: it is given a shape, or is not hit just within the arc;
@@ -685,46 +686,83 @@ test('2. made, or of a material changed in place, each glass takes its own outli
   })
 })
 
-test('2. glass laid after the screen changed shares no filter painted for the other', async ({
+test('2. glass shown as the screen’s ratio changes, and glass laid after, are drawn for it', async ({
   page,
 }) => {
+  // Two 96 by 48 glasses of a button's material lit along its top and bottom (Rim.crest, drawn at
+  // 3x alone), whole device pixels at 3x and at 2.75x: the first shown at 3x, the page then zoomed
+  // out to 2.75x (its 3300 device pixels across 1200pt, not 1100), the second laid, and the page
+  // zoomed back. At each ratio each carries what glass of a copy of its material (sharing no
+  // filter with it) laid then carries. (Chromium's emulation tells the page's media queries of a
+  // new ratio only with a new size, as a zoom gives.)
   await fixture(page)
-  // Two glasses of one material (by name) and size, the second laid on a 2x screen.
-  const lay = (id: string, x: number) =>
+  const lay = (id: string, y: number) =>
     page.evaluate(
-      ([id, x]) => {
-        const { attachGlass } = (
+      ([id, y]) => {
+        const { attachGlass, materials } = (
           window as unknown as { meniscus: typeof import('../src/index.js') }
         ).meniscus
+        const own = window as unknown as { crested?: Material },
+          rows = [
+            [10, 10],
+            [10, 10],
+          ]
+        own.crested ??= {
+          ...materials['ios.app.button'],
+          rim: {
+            ...materials['ios.app.button'].rim,
+            crest: { angles: [0, 12], depths: [0.3, 3.5], rows: [rows, rows] },
+          } as Material['rim'],
+        }
         const element = document.createElement('div')
         element.id = id
         element.dataset.glass = ''
-        element.style.cssText = `position:fixed;z-index:1001;left:${x}px;top:60px;width:91px;height:50px;border-radius:25px;backdrop-filter:var(--glass-regular)`
+        element.style.cssText = `position:fixed;z-index:1001;left:40px;top:${y}px;width:96px;height:48px;border-radius:24px;backdrop-filter:var(--glass-regular)`
         document.body.append(element)
-        attachGlass(element, { material: 'ios.app.button' })
+        attachGlass(element, { material: own.crested })
       },
-      [id, x] as const,
+      [id, y] as const,
     )
-  await lay('before', 40)
-  const client = await page.context().newCDPSession(page)
-  await client.send('Emulation.setDeviceMetricsOverride', {
-    width: 1100,
-    height: 720,
-    deviceScaleFactor: 2,
-    mobile: false,
-  })
-  await lay('after', 240)
-  for (const id of ['before', 'after'])
-    await expect(page.locator(`#${id}`)).toHaveAttribute('data-refracting', 'true', {
-      timeout: 5000,
-    })
-  const filters = await page.evaluate(() =>
-    ['before', 'after'].map((id) =>
-      document.getElementById(id)!.style.getPropertyValue('--refract'),
-    ),
-  )
-  evidence.screens = filters
-  expect(filters[0]).not.toBe(filters[1])
+  const carries = (ids: string[]) =>
+    page.evaluate(async (ids) => {
+      const { inspect, crested } = window as unknown as {
+        inspect: {
+          signature(element: HTMLElement): unknown
+          probe(like: HTMLElement, material: Material): Promise<unknown>
+        }
+        crested: Material
+      }
+      const read = []
+      for (const id of ids) {
+        const element = document.getElementById(id)!
+        read.push(
+          JSON.stringify(inspect.signature(element)) ===
+            JSON.stringify(await inspect.probe(element, { ...crested })),
+        )
+      }
+      return read
+    }, ids)
+  const client = await page.context().newCDPSession(page),
+    ratio = (deviceScaleFactor: number) =>
+      client.send('Emulation.setDeviceMetricsOverride', {
+        width: (1100 * 3) / deviceScaleFactor,
+        height: 720,
+        deviceScaleFactor,
+        mobile: false,
+      })
+  await lay('shown', 60)
+  await refracting(page, 'shown')
+  const read: Record<string, boolean[]> = { 3: await carries(['shown']) }
+  evidence.screens = read
+  expect(read[3]).toEqual([true])
+  await ratio(2.75)
+  await lay('laid', 160)
+  await refracting(page, 'laid')
+  await expect.poll(() => carries(['shown', 'laid']), { timeout: 5000 }).toEqual([true, true])
+  read[2.75] = await carries(['shown', 'laid'])
+  await ratio(3)
+  await expect.poll(() => carries(['shown', 'laid']), { timeout: 5000 }).toEqual([true, true])
+  read.back = await carries(['shown', 'laid'])
 })
 
 test('3. an iOS glass circle is drawn as it was', async ({ page }) => {
