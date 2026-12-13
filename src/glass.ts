@@ -430,15 +430,19 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     const style = getComputedStyle(element),
       [w, h] = shaped ? sizeOf(style) : [element.offsetWidth, element.offsetHeight]
     if (!w || !h) return
-    // A pane growing out of a button has a far larger corner mid-flight, an ellipse's: until it
-    // lands it is round, its maps taking the corner it grows into, so it bends from its first
-    // frame. One that has landed and is held there is read as it is.
+    // An animation of its corners, any of them named in any keyframe (a pane growing out of a
+    // button has a far larger corner mid-flight, an ellipse's): until it lands it is round, its
+    // maps taking the corner it grows into where its last keyframe names one for all four, else
+    // the corner it has now, so it bends from its first frame. One that has landed and is held
+    // there is read as it is.
     const corners = element
       .getAnimations()
       .filter(
         (animation) =>
           animation.effect instanceof KeyframeEffect &&
-          'borderRadius' in (animation.effect.getKeyframes().at(-1) ?? {}),
+          animation.effect
+            .getKeyframes()
+            .some((frame) => Object.keys(frame).some((name) => /^border\w*Radius$/.test(name))),
       )
     watch(corners)
     const growing = corners.find((animation) => animation.playState !== 'finished'),
