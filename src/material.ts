@@ -331,17 +331,23 @@ export function crestRim(crest: RimCrest, angle: number, depth: number, down: bo
   const share = (x: number) => Math.min(1, Math.max(0, x)),
     taken = share((12 - angle) / 4) * share((depth - 0.24) / 0.1) * share((3.5 - depth) / 0.5)
   if (!taken) return { add: 0, taken }
-  // The cell of an axis a value lies in and how far across it, held at its ends.
+  // The cell of an axis a value lies in (its two ends) and how far across it, held at its ends;
+  // an axis of one point is one cell, the same all across.
   const cell = (axis: readonly number[], x: number) => {
     let low = 0
     while (low < axis.length - 2 && axis[low + 1]! <= x) low++
-    return [low, share((x - axis[low]!) / (axis[low + 1]! - axis[low]!))] as const
+    const high = Math.min(axis.length - 1, low + 1)
+    return [
+      low,
+      high,
+      high > low ? share((x - axis[low]!) / (axis[high]! - axis[low]!)) : 0,
+    ] as const
   }
-  const [i, u] = cell(crest.angles, angle),
-    [j, v] = cell(crest.depths, depth),
+  const [i, i2, u] = cell(crest.angles, angle),
+    [j, j2, v] = cell(crest.depths, depth),
     rows = crest.rows[down ? 1 : 0],
-    at = (k: number) => rows[k]![j]! + (rows[k]![j + 1]! - rows[k]![j]!) * v
-  return { add: at(i) + (at(i + 1) - at(i)) * u, taken }
+    at = (k: number) => rows[k]![j]! + (rows[k]![j2]! - rows[k]![j]!) * v
+  return { add: at(i) + (at(i2) - at(i)) * u, taken }
 }
 
 /**
