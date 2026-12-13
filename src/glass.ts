@@ -451,7 +451,8 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     const r =
       circle ??
       Math.min(parseFloat(String(landing ?? style.borderTopLeftRadius)) || 0, w / 2, h / 2)
-    const next = `${w}/${h}/${r}/${kind}`
+    // The screen's ratio too: the maps are painted for its device pixels.
+    const next = `${w}/${h}/${r}/${kind}/${devicePixelRatio}`
     const space = root.dataset.displayColorSpace,
       look = theme()
     // A held control stretches as it is pressed and dragged: the maps it was first given
@@ -467,10 +468,9 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
       const drawing = first
         ? lens(first.width, first.height, first.radius, material, look, space, kind)
         : lens(w, h, r, material, look, space, kind)
-      // The screen's ratio too: the maps are painted for its device pixels.
       const key = alone
         ? undefined
-        : `${identityOf(material)}/${turning}/${bending}/${next}/${devicePixelRatio}/${look}/${space}`
+        : `${identityOf(material)}/${turning}/${bending}/${next}/${look}/${space}`
       if (!held || held.entry.key !== key || held.entry.lens !== drawing) hold(key, drawing)
       made = first ?? { width: w, height: h }
       if (plated && !plate) {
@@ -537,9 +537,24 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     size = ''
     sync()
   })
+  // The screen's ratio, which no box reports as it changes (a zoom, another screen): a query for
+  // the ratio it is drawn at says when it no longer holds. The maps are then made again (a held
+  // control's too, as for another theme), and the query asked of the new ratio.
+  const screens = new AbortController()
+  const watchRatio = () =>
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      'change',
+      () => {
+        watchRatio()
+        size = ''
+        sync()
+      },
+      { once: true, signal: screens.signal },
+    )
   // The border box: a drop entering adds padding around the same content, and its map must follow.
   resize.observe(element, { box: 'border-box' })
   appearance.observe(root, { attributes: true, attributeFilter: appearanceAttributes })
+  watchRatio()
   rereads.set(element, reread)
   sync()
   glass.dispose = () => {
@@ -549,6 +564,7 @@ export function attachGlass(element: HTMLElement, options: AttachOptions): Glass
     unfollow?.()
     resize.disconnect()
     appearance.disconnect()
+    screens.abort()
     moves.disconnect()
     after.disconnect()
     letGo(held)
