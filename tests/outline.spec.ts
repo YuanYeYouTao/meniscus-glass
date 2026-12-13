@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
-import type { Material } from '../src/material.js'
+import { crestRim, type Material } from '../src/material.js'
 import { cornerOf, outline, reach } from '../src/outline.js'
 import { carried, open } from './helpers.js'
 
@@ -33,7 +33,8 @@ import { carried, open } from './helpers.js'
  *      middle) more than a point further or less far than iOS's, or the ridge of its first rows
  *      lies more than a device pixel from iOS's; or that light is drawn on other than a capsule
  *      button's glass at 3x (a bar's, a round button's, any at another ratio), or not on it; or a
- *      crest given to a material in place, or swapped, is not drawn as it now is.
+ *      crest given to a material in place, or swapped, is not drawn as it now is; or one of a
+ *      single angle or depth is read as other than its levels.
  * Every reading is written as the test's output.
  */
 const evidence: Record<string, unknown> = {}
@@ -1751,4 +1752,20 @@ test('8. a crest given to a material in place, or swapped, is drawn as it now is
   })
   evidence.crestInPlace = read
   expect(read).toEqual({ lensed: [true, true], laid: [true, true], changed: 3 })
+})
+
+test('8. a crest of one angle or one depth holds its levels along it', () => {
+  // A crest is read between its angles and between its depths; one of a single angle, a single
+  // depth or both holds the levels it has: 10, wherever it is drawn in full.
+  const level = (angles: number[], depths: number[]) => {
+    const rows = angles.map(() => depths.map(() => 10))
+    try {
+      return crestRim({ angles, depths, rows: [rows, rows] }, 5, 1, false).add
+    } catch (error) {
+      return String(error)
+    }
+  }
+  const read = [level([0], [0.3, 3.5]), level([0, 12], [0.5]), level([0], [0.5])]
+  evidence.singleCrest = read
+  expect(read).toEqual([10, 10, 10])
 })
