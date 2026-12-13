@@ -10,6 +10,7 @@ import {
   type Points,
   type Profile,
   type Rim,
+  type RimCrest,
   type RimTable,
   type Tone,
 } from './material.js'
@@ -173,6 +174,71 @@ const platterGlass = (decay: number, rim: number): Material => ({
  * at white), +52 on the Dock, +64 on the pill. Blur 1.67, 4 and 2.67pt.
  */
 const homeBend = (turn: number) => ({ profile: exponential(50.3, 6.35, 18.5), turn })
+
+/*
+ * An app's button lit near the middle of its top and bottom, finer than `vertical`'s rows (15°
+ * apart) can say: iOS's light there falls off within a degree or two of the vertical, so that a
+ * large button's outermost row is lit fully over 43 device pixels, not the 47 the rows give. Read
+ * off the native A/B (scripts/native-ab) at 3x over grey 128, light and dark apart: every device
+ * pixel within 12.5° of the vertical and 0.24 to 3.6 pixels in along the top and bottom of
+ * button.glass.mini, button.glass.regular, button.glass.cjk, glass.regular.capsule, tabbar and
+ * glass.regular.circle (button.glass.large and toolbar.trailing held out to check it), taken back
+ * through this glass's face (193 light, 133 dark over the grey), its cut and the lines outside it
+ * to the levels its map would add there; those fitted smooth over these angles (degrees) and
+ * depths (device pixels), the top's and the bottom's apart.
+ */
+const crestGrid = {
+  angles: [0, 0.5, 1, 2, 4, 8, 12],
+  depths: [0.3, 0.4, 0.47, 0.5, 0.63, 1, 1.5, 2, 2.5, 3.5],
+}
+const buttonCrest: { light: RimCrest; dark: RimCrest } = {
+  light: {
+    ...crestGrid,
+    rows: [
+      [
+        [43.33, 39.49, 36.96, 36.22, 34.44, 30.79, 26.25, 21.76, 17.27, 8.26],
+        [43.06, 36.99, 34.47, 34.38, 33.58, 30.48, 26.17, 21.91, 17.36, 8.52],
+        [42.65, 34.6, 31.76, 33.21, 33.48, 30.37, 25.95, 22.03, 16.69, 6.78],
+        [39.94, 32.69, 30.94, 32.88, 34.28, 30.52, 25.87, 21.48, 15.07, 4.14],
+        [37.99, 31.27, 29.61, 31.64, 34.33, 30.36, 25.54, 21.6, 15.38, 6.05],
+        [39.57, 30.14, 26.05, 26.72, 30.29, 27.42, 23.48, 19.79, 13.84, 5.03],
+        [43.09, 30.05, 22.67, 22.44, 26.01, 24.36, 20.81, 17.41, 12.48, 4.72],
+      ],
+      [
+        [42.66, 38.21, 35.09, 34.26, 32.69, 29.37, 25.26, 21.38, 17.25, 8.26],
+        [41.59, 36.39, 33.6, 33.32, 32.1, 28.97, 25.19, 21.5, 17.29, 8.53],
+        [40.51, 34.23, 32.27, 32.52, 31.97, 28.64, 25.03, 21.55, 16.71, 6.78],
+        [37.55, 31.47, 30.32, 31.95, 32.62, 28.7, 24.72, 20.72, 14.84, 4.22],
+        [35.69, 29.68, 28.39, 30.42, 32.49, 28.54, 24.05, 20.62, 14.97, 6.19],
+        [37.25, 28.52, 24.71, 25.4, 28.45, 25.64, 21.73, 18.32, 13.26, 5.17],
+        [41.07, 28.6, 21.38, 21.08, 24.49, 22.56, 19.1, 15.99, 11.84, 4.5],
+      ],
+    ],
+  },
+  dark: {
+    ...crestGrid,
+    rows: [
+      [
+        [43.28, 44.34, 44.89, 44.77, 42.63, 37.7, 31.81, 26.71, 21.32, 9.02],
+        [42.82, 41.9, 43.04, 43.35, 41.94, 37.47, 31.76, 26.97, 21.38, 9.22],
+        [42.51, 39.34, 41.31, 42.55, 41.81, 37.42, 31.85, 27.18, 20.99, 7.53],
+        [40.6, 38.09, 39.81, 42.06, 42.4, 37.47, 31.57, 26.16, 18.44, 4.82],
+        [39.92, 37.5, 38.3, 40.77, 42.36, 37.25, 31.3, 26.25, 18.31, 7.15],
+        [42.42, 37.21, 34.76, 35.57, 37.55, 33.67, 28.63, 23.88, 16.51, 6.07],
+        [46.44, 36.93, 31.33, 30.83, 32.44, 29.7, 25.34, 21.09, 15.05, 5.42],
+      ],
+      [
+        [41.72, 43.09, 43.85, 43.79, 41.69, 36.75, 30.81, 25.66, 20.24, 8.02],
+        [41.12, 40.85, 42.12, 42.5, 41.08, 36.56, 30.83, 25.97, 20.35, 8.21],
+        [40.68, 38.5, 40.64, 41.78, 41.02, 36.49, 30.97, 26.2, 19.97, 6.59],
+        [38.82, 37.25, 39.19, 41.28, 41.69, 36.57, 30.8, 25.17, 17.41, 3.83],
+        [38.14, 36.5, 37.61, 39.88, 41.46, 36.47, 30.45, 25.21, 17.24, 6.2],
+        [40.4, 36.05, 34.01, 34.72, 36.67, 32.85, 27.64, 22.86, 15.52, 5.12],
+        [44.17, 35.47, 30.32, 29.86, 31.61, 28.7, 24.26, 20.07, 14.06, 4.44],
+      ],
+    ],
+  },
+}
 
 /*
  * An app's button: a ring's levels read a device pixel at a time (the outermost first) down its
@@ -528,6 +594,7 @@ export const ios = {
     tone: tone(32.1, 0.956, 1.05),
     rim: clearRim,
     outside: { lines: [...lines(2 / 3, 0, 0.3), ...lines(1 / 3, 0, 0.414)] },
+    corner: 'continuous',
   },
   'ios.pill': {
     blur: 2.67,
@@ -613,6 +680,8 @@ export const ios = {
    * two pixels (0.67pt) wide just outside its top and bottom in the light (0.89·X, then 0.81·X),
    * and in either down each side (0.7·X, then 0.4·X); and a faint shadow below (−2 levels over
    * 128 out to 2pt, −1 out to 9pt, none above or beside it). The bend of the app's other controls.
+   * Its corners are continuous (outline.ts), as the clear glass's are: a capsule's sides bend in
+   * from 1.53 times its radius from each end, its ends round.
    */
   'ios.app.button': {
     blur: 3,
@@ -633,6 +702,7 @@ export const ios = {
       light: { lines: [...lines(2 / 3, 0.11, 0.3), ...lines(1 / 3, 0.09, 0.43)], shadow: below },
       dark: { lines: [...lines(2 / 3, 0, 0.3), ...lines(1 / 3, 0, 0.43)], shadow: below },
     },
+    corner: 'continuous',
   },
   'ios.app.search': {
     blur: 3,
@@ -755,3 +825,13 @@ export const ios = {
   'ios.scrim.folder': { blur: 8.75, tone: tone(9.5, 0.78, 0.78) },
   'ios.scrim.wallpaper': { blur: 0, tone: tone(15, 0.69, 0.69) },
 } satisfies Record<string, Material>
+
+/**
+ * An app's capsule button (Button's on iOS; a bar's and a surface's of the same glass are not): the
+ * app's glass (`ios.app.button`), lit near the middle of its top and bottom as iOS's buttons are
+ * (buttonCrest above).
+ */
+export const appButton: Material = {
+  ...ios['ios.app.button'],
+  rim: { ...ios['ios.app.button'].rim, crest: buttonCrest },
+}

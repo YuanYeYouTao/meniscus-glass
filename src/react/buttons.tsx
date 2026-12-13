@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { appButton } from '../ios.js'
 import { colourless, type Material } from '../material.js'
 import { materials, type MaterialId } from '../materials.js'
 import { materialFor } from '../roles.js'
@@ -47,14 +48,23 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'role'> 
   }
 
 /*
- * A destructive button's glass passes none of what lies behind it, only its light: its red label
- * then never lies on a picture's own red (a berry's, through the Dock's clear glass) but on grey,
- * as a menu's and an alert's red labels lie on their frosted glass.
+ * A button's glass where it is not its role's own. On iOS its role's glass lit near the middle of
+ * its top and bottom as iOS's buttons are (ios.ts: appButton), unless prominent (its accent covers
+ * the glass). A destructive button's passes none of what lies behind it, only its light: its red
+ * label then never lies on a picture's own red (a berry's, through the Dock's clear glass) but on
+ * grey, as a menu's and an alert's red labels lie on their frosted glass.
  */
-const neutrals = new Map<MaterialId, Material>()
-const neutral = (id: MaterialId) => {
-  if (!neutrals.has(id)) neutrals.set(id, colourless(materials[id]))
-  return neutrals.get(id)!
+const owns = new Map<string, Material>()
+const ownGlass = (id: MaterialId | undefined, variant: ButtonVariant) => {
+  const lit = id === 'ios.app.button' && variant !== 'primary',
+    destructive = variant === 'destructive'
+  if (id === undefined || (!lit && !destructive)) return undefined
+  const key = `${id}/${variant}`
+  if (!owns.has(key)) {
+    const glass = lit ? appButton : materials[id]
+    owns.set(key, destructive ? colourless(glass) : glass)
+  }
+  return owns.get(key)
 }
 
 /**
@@ -87,8 +97,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const glass = useGlass<HTMLButtonElement>(
       {
         role,
-        material:
-          material ?? (variant === 'destructive' && own !== undefined ? neutral(own) : undefined),
+        material: material ?? ownGlass(own, variant),
         drawnOnGlass: true,
       },
       glassy,

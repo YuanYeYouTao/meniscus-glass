@@ -1,4 +1,5 @@
 import { reducedMotion } from './environment.js'
+import { reshapeGlass } from './glass.js'
 import { sampleSpring, springs } from './spring.js'
 
 interface Shape {
@@ -97,6 +98,8 @@ export function emerge(pane: HTMLElement) {
   morph(pane, end, origin ? shapeOf(origin) : near(end), end, samples, (value) =>
     Math.min(1, 0.4 + 2 * value),
   )
+  // Its glass, if already shown, is drawn for the corners it grows through.
+  reshapeGlass(pane)
   const last = samples.length - 1
   for (const child of pane.children)
     child.animate(
@@ -124,14 +127,20 @@ export function withdraw(pane: HTMLElement) {
   glass.style.cssText = pane.style.cssText
   for (const name of ['glass', 'refracting', 'platform', 'role'])
     if (pane.dataset[name] !== undefined) glass.dataset[name] = pane.dataset[name]
-  // It bends through its own copy of the pane's filter, which leaves with the pane.
+  // It bends through its own copy of the pane's filters (its cut too: chain.ts), which leaves
+  // with the pane.
   const bend = pane.style.getPropertyValue('--refract').match(/#([^")]+)/)?.[1]
   const filter = bend && document.getElementById(bend)
   if (filter) {
-    const copy = filter.closest('svg')!.cloneNode(true) as SVGSVGElement
-    copy.querySelector('filter')!.id = `${bend}-withdraw-${++withdrawals}`
+    const copy = filter.closest('svg')!.cloneNode(true) as SVGSVGElement,
+      own = `-withdraw-${++withdrawals}`
+    for (const node of copy.children) node.id += own
     glass.append(copy)
-    glass.style.setProperty('--refract', `url(#${bend}-withdraw-${withdrawals})`)
+    for (const name of ['--refract', '--glass-cut'])
+      glass.style.setProperty(
+        name,
+        pane.style.getPropertyValue(name).replace(/#([^")]+)/, `#$1${own}`),
+      )
   }
   glass.inert = true
   glass.setAttribute('aria-hidden', 'true')

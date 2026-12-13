@@ -1,4 +1,4 @@
-export { attachGlass, type AttachOptions, type Glass } from './glass.js'
+export { attachGlass, reshapeGlass, type AttachOptions, type Glass } from './glass.js'
 export { fuse, type Fused, type Shape } from './fuse.js'
 export { attachGlassGroup, type GlassGroup, type GroupOptions, type Move } from './group.js'
 export { installGlassFilters } from './filters.js'
@@ -14,6 +14,7 @@ export {
   type Points,
   type Profile,
   type Rim,
+  type RimCrest,
   type RimTable,
   type Themed,
   type Tone,

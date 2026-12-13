@@ -4,6 +4,7 @@ import {
   gpuCompositing,
   opaque,
   reducedMotion,
+  supports,
   theme,
 } from './environment.js'
 import { installGlassFilters } from './filters.js'
@@ -71,11 +72,11 @@ export function attachGlassGroup(group: HTMLElement, options: GroupOptions): Gla
     },
     dispose() {},
   }
-  if (!CSS.supports('backdrop-filter', 'url(#glass)')) return handle
+  if (!supports('backdrop-filter', 'url(#glass)')) return handle
   installGlassFilters()
   const root = document.documentElement
   // Without GPU compositing it keeps its blur, colour, rim and outline, and does not bend.
-  const filter = glassFilter(material, gpuCompositing() && !!material.bend, true)
+  const filter = glassFilter(material, gpuCompositing() && !!material.bend, 'group')
   // The plate over the fused box, wherever the group is drawn.
   const lay = (fused: Fused) =>
     placed.place(fused.box.x, fused.box.y, fused.box.width, fused.box.height)
@@ -147,7 +148,7 @@ export function attachGlassGroup(group: HTMLElement, options: GroupOptions): Gla
       if (!live || playing || wanted !== fused) return
       show(fused, next)
       plate.style.setProperty('--refract', `url(#${filter.id})`)
-      plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id}) var(--seal,)`
+      plate.style.backdropFilter = `blur(var(--glass-blur)) url(#${filter.id}) var(--seal,) ${filter.cut}`
       group.dataset.refracting = 'true'
     })
   }

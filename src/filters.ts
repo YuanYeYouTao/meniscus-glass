@@ -70,7 +70,8 @@ export function installGlassFilters() {
    * itself half clear, and the sharp content shows through it. Every backdrop filter therefore
    * ends in this seal (`--seal`, which the host sets only while the window's frost is on):
    * whatever has any cover becomes opaque, and what is wholly clear stays clear, so the system's
-   * own frost still shows where nothing is drawn.
+   * own frost still shows where nothing is drawn. Glass cut to its outline is cut after it
+   * (chain.ts `cut`): the edge it cuts is part covered.
    */
   {
     const filter = primitive('filter', { id: 'meniscus-seal' }),

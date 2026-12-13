@@ -1,6 +1,6 @@
 import { encodings } from './display.js'
 import { holder, primitive, toneNodes } from './filters.js'
-import { mixRest, type Lens, type LensMap } from './lens.js'
+import { coversAll, mixRest, type Lens, type LensMap } from './lens.js'
 import { angular, luminance, type Material, type Tone } from './material.js'
 
 type LawRim = Extract<NonNullable<Material['rim']>, { light: number }>
@@ -61,24 +61,28 @@ let sequence = 0
 /**
  * A glass's filter, as its material asks (design.md §1), in a hidden svg of its own: its map's
  * pieces merged; the blurred backdrop bent by them (where it bends), smoothed, toned in sRGB and
- * lit by the rim; kept where anything lies behind; and, `shaped`, cut to a group's shapes by its
- * coverage (Lens.cut: group.ts).
+ * lit by the rim; kept where anything lies behind; and, `shaped`, cut by its coverage (Lens.cut)
+ * to a group's shapes (group.ts) or to its own continuous outline (glass.ts), in a filter of its
+ * own (`cut`) laid after the host's seal (css/glass.css): the seal makes whole whatever has any
+ * cover, and the cut's edge is part covered.
  */
-export function glassFilter(material: Material, bending: boolean, shaped = false) {
+export function glassFilter(material: Material, bending: boolean, shaped?: 'group' | 'outline') {
   const rim = material.rim,
     mapped = !!material.bend || !!rim,
     parted = bending && !!material.dispersion
   let bends: { node: SVGElement; span: (lens: Lens) => number }[] = [],
     law: SVGElement | undefined
   const id = `meniscus-glass-${++sequence}`
-  const filter = primitive('filter', {
-    id,
-    x: '0',
-    y: '0',
-    filterUnits: 'userSpaceOnUse',
-    primitiveUnits: 'userSpaceOnUse',
-    'color-interpolation-filters': 'sRGB',
-  })
+  const region = (id: string) =>
+    primitive('filter', {
+      id,
+      x: '0',
+      y: '0',
+      filterUnits: 'userSpaceOnUse',
+      primitiveUnits: 'userSpaceOnUse',
+      'color-interpolation-filters': 'sRGB',
+    })
+  const filter = region(id)
   // The bend and the rim, its pieces merged (they tile the glass; lens.ts), and red's and blue's
   // own bends where the colours part. The blurred backdrop is bent by the one, given its tone, then
   // lit by the rim. A displacement map moves whole pixels: a fine line bent across the bevel steps
@@ -94,12 +98,14 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
         }))
       : []),
   ]
-  // A group's coverage, its pieces merged as the maps' are.
+  // A group's coverage or a continuous outline's, its pieces merged as the maps' are (all of the
+  // glass where the lens's outline is round), in its own filter.
   const cut = shaped
       ? {
           node: primitive('feMerge', { result: 'shape' }),
-          map: (lens: Lens) => lens.cut!,
+          map: (lens: Lens) => lens.cut ?? coversAll().map,
           name: 'shape',
+          filter: region(`${id}-cut`),
         }
       : undefined,
     pieced = cut ? [...merges, cut] : merges
@@ -128,7 +134,9 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
   // Not a group's glass (its box is not its members' shapes) nor a scaled face's (its filter's
   // box reaches past the glass): theirs keep the edge's blur throughout.
   const deep =
-      mixed && !shaped && material.bend?.magnification === undefined ? material.deep : undefined,
+      mixed && shaped !== 'group' && material.bend?.magnification === undefined
+        ? material.deep
+        : undefined,
     box = primitive('feFlood', { 'flood-color': '#000', result: 'box' }),
     field =
       deep === undefined
@@ -520,16 +528,16 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
     // own edge is half covered where the glass's lies between device pixels).
     cover,
     kept,
-    // A group's plate (group.ts): cut to its members' shapes.
-    ...(cut
-      ? [
-          cut.node,
-          primitive('feComposite', { in: 'lit', in2: 'shape', operator: 'in', result: 'lit' }),
-        ]
-      : []),
     outOfSRGB,
   )
   const svg = holder(filter)
+  if (cut) {
+    cut.filter.append(
+      cut.node,
+      primitive('feComposite', { in: 'SourceGraphic', in2: 'shape', operator: 'in' }),
+    )
+    svg.append(cut.filter)
+  }
   // Each merge's images and the maps they show.
   const images: SVGElement[][] = pieced.map(() => []),
     shown: string[][] = pieced.map(() => [])
@@ -539,6 +547,8 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
   }
   return {
     id,
+    /** Its cut (`shaped`), to lay after it and the host's seal. */
+    cut: cut && `url(#${cut.filter.id})`,
     /**
      * Gives the filter the pieces of a new lens; as many as it had, only the maps that changed are
      * swapped.
@@ -582,8 +592,10 @@ export function glassFilter(material: Material, bending: boolean, shaped = false
         index: number,
       ) => readonly [number, number, number, number],
     ) {
-      set(filter, 'width', String(w))
-      set(filter, 'height', String(h))
+      for (const node of cut ? [filter, cut.filter] : [filter]) {
+        set(node, 'width', String(w))
+        set(node, 'height', String(h))
+      }
       // The screen's own pixel, as it is now: a window moved to another screen is laid again.
       if (!fine) set(smooth, 'stdDeviation', smoothing())
       if (field) {

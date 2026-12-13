@@ -16,7 +16,7 @@ import { open } from './helpers.js'
  *      large are not 24, 28 and 36 tall on the Mac (34, 44 and 50 on iOS); the Mac's small is not
  *      a rounded rectangle with a 5pt corner, its regular not a capsule, its large's corner not 17
  *      (AppKit's continuous corner, 17.7 as read, short of a capsule's 18); its label is not 12,
- *      14 and 18 in from its ends on the Mac ((h − 9) / 2 on iOS), or not one size (13 on the Mac,
+ *      14 and 18 in from its ends on the Mac ((h − 10) / 2 on iOS), or not one size (13 on the Mac,
  *      17 on iOS); a one-character label makes it narrower than 1.6 times its height;
  *   4. a text field is not the platform's (measured: scripts/native-ab): a TextField, SearchField
  *      or TextArea on its own (or in a settings row) has a backdrop filter, or its fill and edge
@@ -175,7 +175,7 @@ for (const platform of platforms)
         height = heights[index]!
       read[name] = look
       expect(look.height, name).toBe(height)
-      const inset = mac ? [12, 14, 18][index]! : (height - 9) / 2
+      const inset = mac ? [12, 14, 18][index]! : (height - 10) / 2
       expect(look.paddingLeft, `${name}: padding`).toBe(inset)
       expect(look.paddingRight, `${name}: padding`).toBe(inset)
       expect(look.width, `${name}: width`).toBeGreaterThanOrEqual(height * 1.6)

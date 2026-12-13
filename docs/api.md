@@ -123,6 +123,8 @@ scrim 是铺在模态界面下面的一整片，不弯曲也没有边光。放�
 
 材质可以声明画在形状外面的东西（`outside`：一像素的近黑描边、向下偏移的阴影）。滤镜的画面止于元素的盒子，所以这部分用 CSS 画：`attachGlass` 把它写进元素的 `--glass-outside`，`glass.css` 以零优先级把它设成 `box-shadow`，宿主自己的阴影总是优先。这个属性不继承（`@property`），玻璃里面的玻璃（sheet 上的按钮）不会带上外面那块的阴影。
 
+材质可声明 `corner?: 'continuous'`（`ios.clear`、`ios.app.button`）：四个角相同且是圆、浏览器支持 `border-shape` 时，玻璃和元素按连续曲率外形画（长边从离角 `1.52866483·R` 处开始弯，短边仍是圆弧；椭圆、不等角保持 CSS 原来的形状，浏览器不支持 `border-shape` 时退回圆角）。表格边光另可设 `rim.crest`（类型 `RimCrest`，已从包里导出，按角度和 3x 设备像素深度覆盖上下沿中段的光），只在设备像素比恰好为 3、连续外形、横向胶囊时生效。
+
 ### 平台与角色
 
 组件不写材质，只写**角色**（这块玻璃是干什么的）。`GlassPlatform` 决定按哪个平台取材质，默认 `macos`；`roles` 是角色到材质的表（[controls.md](controls.md) 第 1 节），`materialFor(role, platform)` 查这张表。某个平台没有这种玻璃时（比如 macOS 上的 scrim），元素就是普通元素，不加滤镜。
@@ -251,7 +253,7 @@ function Screen() {
 | `data-motion`              | `reduced` 时停止动效，和 `prefers-reduced-motion` 一样                                                                                             |
 | `data-contrast`            | `true` 时画出玻璃的边线                                                                                                                            |
 
-另外有一个 CSS 变量 `--seal`：窗口背后是系统自带的半透明材质（macOS vibrancy、Windows Mica）时，设成 `url(#meniscus-seal)`。
+另外有一个 CSS 变量 `--seal`：窗口背后是系统自带的半透明材质（macOS vibrancy、Windows Mica）时，设成 `url(#meniscus-seal)`。`--glass-cut` 和连续外形元素上的 `border-shape`、`will-change: transform` 由库自己写，宿主不要自己设；`dispose` 时移除 `--glass-cut`，并把 `border-shape` 与 `will-change` 照原样还原。
 
 Electron 主进程可以这样拿到需要的值：
 
@@ -310,13 +312,14 @@ group.dispose()
 ### 其他导出
 
 - `emerge(pane)` / `withdraw(pane)`：面板从按下的按钮里长出来，关闭时缩回去。
+- `reshapeGlass(element)`：让元素上的玻璃重新读一次尺寸和圆角。玻璃在盒子大小改变、圆角动画结束、取消或被取代时会自己重读；在已显示的玻璃上新开始一个圆角动画而盒子大小不变时，浏览器不发通知，宿主要在动画开始后调用一次（`emerge` 已自己调用）。
 - `dropIn(surface, copy, options)`：气泡以液滴形式入场，尾巴随速度拉长。
 - `frostPicture(image, options)`：把一张背景图按玻璃的方式模糊一次，并套上 Dock 的色调，供内容层的磨砂使用。
 - `springs`、`Spring`、`sampleSpring`、`springEasing`：用 SwiftUI 的 `duration / bounce` 描述弹簧，还能采样成 CSS `linear()`。
 - `reveal`、`revealed`、`stack`、`stacked`、`followTilt`、`fromTilt`、`fromPointer`、`tiltLight`：上面动效表里的规律和倾角绑定，不用 React 也能用。
 - `roles`、`materialFor`、`platforms`：角色到材质的表。
 - `useSprings`、`usePress`、`capturePointer`、`swallowDragClick`：控件动效的基础件。
-- `materials`、`materialOf`、`exponential`、`normalized`、`sampled`、`blurOf`，以及 `Material`、`Profile`、`Tone`、`Rim`、`RimTable` 等类型：材质和写材质用的工具。`materialOf(options)` 把原来的选项换成对应的材质。
+- `materials`、`materialOf`、`exponential`、`normalized`、`sampled`、`blurOf`，以及 `Material`、`Profile`、`Tone`、`Rim`、`RimTable`、`RimCrest` 等类型：材质和写材质用的工具。`materialOf(options)` 把原来的选项换成对应的材质。
 - `lens(width, height, radius, material, theme, space)`：一块玻璃的贴图（同一材质同一尺寸共用一份）。
 - `fuse(shapes, spacing, material, theme, space)`：一组形状融合后的贴图和覆盖图（同样的形状共用一份）。
 - `dockTone`、`dockFilter`、`dockColour`、`dockRim`、`dockRims`、`dockTones`、`dockToneLayer`：Dock 的测量结果本身。
