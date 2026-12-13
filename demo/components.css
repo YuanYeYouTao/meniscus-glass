@@ -185,6 +185,7 @@ output {
 }
 /* A scroller with nothing to scroll, its controls against its foot (case edge); or the page's. */
 .edge {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 16px;
@@ -197,6 +198,29 @@ output {
   right: 0;
   bottom: 0;
   overflow: visible;
+}
+.edge[data-edge] {
+  justify-content: flex-end;
+}
+/* A segmented control in a line of text and in a row lined up by baseline (case inline). */
+.inline {
+  font-size: 13px;
+  line-height: 16px;
+}
+.inline-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.edge-group {
+  position: relative;
+  display: flex;
+}
+.edge-lens {
+  position: relative;
+  width: 142px;
+  height: 44px;
+  border-radius: 22px;
 }
 .regions {
   width: 440px;

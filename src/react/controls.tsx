@@ -403,14 +403,16 @@ export function Segmented<T extends string>({
       role={kind === 'tabs' ? 'tablist' : 'radiogroup'}
       aria-label={label}
     >
-      <span
-        ref={glass.ref}
-        data-glass="segment"
-        data-role={role}
-        className="meniscus-glass-segment-thumb"
-        aria-hidden="true"
-      >
-        <span className="meniscus-glass-shade-face" />
+      <span className="meniscus-glass-segment-lens">
+        <span
+          ref={glass.ref}
+          data-glass="segment"
+          data-role={role}
+          className="meniscus-glass-segment-thumb"
+          aria-hidden="true"
+        >
+          <span className="meniscus-glass-shade-face" />
+        </span>
       </span>
       {items.map((entry, index) => (
         <button key={entry.value} {...item(entry, index)}>
