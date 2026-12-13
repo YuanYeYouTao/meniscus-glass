@@ -32,7 +32,8 @@ import { carried, open } from './helpers.js'
  *   8. a large button's outermost row inside, along its top or its bottom, is lit fully (as its
  *      middle) more than a point further or less far than iOS's, or the ridge of its first rows
  *      lies more than a device pixel from iOS's; or that light is drawn on other than a capsule
- *      button's glass at 3x (a bar's, a round button's, any at another ratio), or not on it.
+ *      button's glass at 3x (a bar's, a round button's, any at another ratio), or not on it; or a
+ *      crest given to a material in place, or swapped, is not drawn as it now is.
  * Every reading is written as the test's output.
  */
 const evidence: Record<string, unknown> = {}
@@ -1693,4 +1694,61 @@ test('8. that light is a capsule button’s own, at 3x', async ({ page, browser 
   }
   evidence.litOwn = read
   expect(read).toEqual({ capsule: false, round: true, bar: true, other: true })
+})
+
+test('8. a crest given to a material in place, or swapped, is drawn as it now is', async ({
+  page,
+}) => {
+  // A copy of the app button's material, a 96 by 48 glass of it shown, then its rim given a crest
+  // in place and that crest swapped for another: after each change the lens paints, and glass
+  // laid then carries, what a copy of the material made then paints and carries; and each change
+  // changes what is painted.
+  await fixture(page)
+  const read = await page.evaluate(async () => {
+    const { attachGlass, lens, materials } = (
+      window as unknown as { meniscus: typeof import('../src/index.js') }
+    ).meniscus
+    const { inspect } = window as unknown as {
+      inspect: { probe(like: HTMLElement, material: Material): Promise<unknown> }
+    }
+    const material: Material = {
+        ...materials['ios.app.button'],
+        rim: { ...materials['ios.app.button'].rim } as Material['rim'],
+      },
+      shown = document.createElement('div')
+    shown.dataset.glass = ''
+    shown.style.cssText =
+      'position:fixed;z-index:1001;left:40px;top:60px;width:96px;height:48px;border-radius:24px;backdrop-filter:var(--glass-regular)'
+    document.body.append(shown)
+    attachGlass(shown, { material })
+    while (shown.dataset.refracting !== 'true') await new Promise(requestAnimationFrame)
+    const maps = (material: Material) =>
+      lens(96, 48, 24, material, 'light', undefined)
+        .pieces.map((piece) => piece.href)
+        .join()
+    const lensed: boolean[] = [],
+      laid: boolean[] = [],
+      painted = [maps(material)]
+    for (const level of [10, 20]) {
+      const rows = [
+        [level, level],
+        [level, level],
+      ]
+      ;(material.rim as { crest?: unknown }).crest = {
+        angles: [0, 12],
+        depths: [0.3, 3.5],
+        rows: [rows, rows],
+      }
+      const copy = { ...material, rim: { ...material.rim } as Material['rim'] }
+      lensed.push(maps(material) === maps(copy))
+      laid.push(
+        JSON.stringify(await inspect.probe(shown, material)) ===
+          JSON.stringify(await inspect.probe(shown, copy)),
+      )
+      painted.push(maps(copy))
+    }
+    return { lensed, laid, changed: new Set(painted).size }
+  })
+  evidence.crestInPlace = read
+  expect(read).toEqual({ lensed: [true, true], laid: [true, true], changed: 3 })
 })
