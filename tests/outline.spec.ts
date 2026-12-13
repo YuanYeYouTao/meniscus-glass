@@ -2,7 +2,7 @@ import { chromium, expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { crestRim, type Material } from '../src/material.js'
 import { cornerOf, outline, reach } from '../src/outline.js'
-import { carried, open } from './helpers.js'
+import { open } from './helpers.js'
 
 /*
  * iOS's glass capsule turns its corners continuously (outline.ts; measured against iOS 27.2 at 3x:
@@ -877,7 +877,8 @@ test('3. a pane grown out of a round button takes the shape it lands in', async 
 
 test('3. a corner held where its animation ended is read as it is', async ({ page }) => {
   // A capsule's corner animated and held where it ends (fill: forwards), then the capsule made
-  // longer: within half a second it is drawn to the outline of its new size.
+  // longer: it is drawn to the outline of its new size, the page answering meanwhile (glass that
+  // read such a corner as still in flight laid itself out again every frame and never drew it).
   await fixture(page)
   await capsule(page, 'held', { x: 40, y: 60, width: 93, height: 52 })
   await refracting(page, 'held')
@@ -890,21 +891,26 @@ test('3. a corner held where its animation ended is read as it is', async ({ pag
           fill: 'forwards',
         }).finished,
   )
-  const longest = page.evaluate(async () => {
-    const element = document.getElementById('held')!
-    element.style.width = '120px'
-    for (let k = 0; k < 30; k++) await new Promise(requestAnimationFrame)
-    const xs = (element.style.getPropertyValue('border-shape').match(/-?[\d.]+/g) ?? [])
-      .map(Number)
-      .filter((_, n) => n % 2 === 0)
-    return Math.max(...xs)
-  })
-  const read = await Promise.race([
-    longest,
-    new Promise((resolve) => setTimeout(() => resolve('the page did not answer'), 5000)),
-  ])
-  evidence.heldCorner = read
-  expect(read).toBe(120)
+  await page.evaluate(() => (document.getElementById('held')!.style.width = '120px'))
+  // How far its outline reaches; or, if the page does not answer within a second, that.
+  const longest = () =>
+    Promise.race([
+      page.evaluate(() =>
+        Math.max(
+          ...(
+            document
+              .getElementById('held')!
+              .style.getPropertyValue('border-shape')
+              .match(/-?[\d.]+/g) ?? []
+          )
+            .map(Number)
+            .filter((_, n) => n % 2 === 0),
+        ),
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('the page did not answer'), 1000)),
+    ])
+  await expect.poll(longest, { timeout: 5000 }).toBe(120)
+  evidence.heldCorner = await longest()
 })
 
 test('3. a corner held where its animation ended is read again as that end goes away', async ({
@@ -913,7 +919,9 @@ test('3. a corner held where its animation ended is read again as that end goes 
   // Two 200 by 100 glasses of 20px corners, each animated to 40px and held there (fill: forwards)
   // as it is laid: landed, each is drawn to iOS's outline of 40px. Then the first's animation is
   // cancelled, and the second's replaced by one begun after it landed, to 30px and held there,
-  // which is then played back: each is drawn to the outline of the corner it is left with.
+  // which is then played back to its start: each is drawn to the outline of the corner it is left
+  // with. (Played back at once, `finish`: a loaded Chromium can leave an animation played
+  // backwards running past its start, never finished, on any element.)
   await fixture(page)
   await page.evaluate(() => {
     const { attachGlass } = (window as unknown as { meniscus: typeof import('../src/index.js') })
@@ -954,18 +962,18 @@ test('3. a corner held where its animation ended is read again as that end goes 
   await expect.poll(both, { timeout: 5000 }).toEqual([40, 40])
   await page.evaluate(() => {
     document.getElementById('cancelled')!.getAnimations()[0]!.cancel()
-    return document
+    document
       .getElementById('replaced')!
       .animate([{ borderRadius: '40px' }, { borderRadius: '30px' }], {
         duration: 100,
         fill: 'forwards',
-      }).finished
+      })
   })
   await expect.poll(both, { timeout: 5000 }).toEqual([20, 30])
   await page.evaluate(() => {
     const [replacing] = document.getElementById('replaced')!.getAnimations()
     replacing!.reverse()
-    return replacing!.finished
+    replacing!.finish()
   })
   await expect.poll(() => drawnTo('replaced'), { timeout: 5000 }).toBe(20)
   evidence.heldEndGone = await both()
@@ -1671,13 +1679,70 @@ test('8. a large button is lit along its top and bottom as far as iOS’s, its n
 })
 
 test('8. that light is a capsule button’s own, at 3x', async ({ page, browser }) => {
-  // Its glass is its role's but for that light: a capsule button's maps are not the role's
-  // glass's at its size; a bar's and a round button's are, and a capsule button's on a screen of
-  // another ratio.
+  // Its glass is its role's but for that light: a capsule button's maps are not those of the
+  // role's glass laid on the same border box; a bar's and a round button's are, and a capsule
+  // button's on a screen of another ratio. Its maps alone are compared, read once drawn and the
+  // same in two reads six frames apart: not how far it has bent in on its spring, nor where its
+  // pieces lie (the box, a fraction of a point and all, is laid alike).
   await fixture(page)
   const same = async (page: Page, name: string, role: 'button' | 'group') => {
-    const { shown, meant } = await carried(page.getByRole(role, { name }), 'ios.app.button')
-    return shown.filter === meant.filter
+    const glass = page.getByRole(role, { name })
+    await expect(glass).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+    // Its border box and the images of the filter it is drawn through.
+    const drawn = () =>
+      glass.evaluate((element) => {
+        const { width, height } = element.getBoundingClientRect(),
+          name = (element as HTMLElement).style.getPropertyValue('--refract').match(/#([^)]+)\)/)
+        return JSON.stringify({
+          width,
+          height,
+          maps: [...(document.getElementById(name?.[1] ?? '')?.querySelectorAll('feImage') ?? [])]
+            .map((image) => image.getAttribute('href'))
+            .join(),
+        })
+      })
+    let last = await drawn()
+    await expect
+      .poll(
+        async () => {
+          await frames(page, 6)
+          const now = await drawn(),
+            steady = now === last
+          last = now
+          return steady
+        },
+        { timeout: 10000 },
+      )
+      .toBe(true)
+    const { width, height, maps } = JSON.parse(last) as {
+      width: number
+      height: number
+      maps: string
+    }
+    // A glass of the role's material laid on that box, and its maps once drawn.
+    const meant = await glass.evaluate(
+      async (like, [width, height]) => {
+        const { attachGlass } = (
+          window as unknown as { meniscus: typeof import('../src/index.js') }
+        ).meniscus
+        const element = document.createElement('div'),
+          box = like.getBoundingClientRect()
+        element.dataset.glass = ''
+        element.style.cssText = `position:fixed;visibility:hidden;left:${box.left}px;top:${box.top}px;box-sizing:border-box;width:${width}px;height:${height}px;border-radius:${getComputedStyle(like).borderTopLeftRadius}`
+        document.body.append(element)
+        const probe = attachGlass(element, { material: 'ios.app.button' })
+        while (element.dataset.refracting !== 'true') await new Promise(requestAnimationFrame)
+        const name = element.style.getPropertyValue('--refract').match(/#([^)]+)\)/)![1]!,
+          read = [...document.getElementById(name)!.querySelectorAll('feImage')]
+            .map((image) => image.getAttribute('href'))
+            .join()
+        probe.dispose()
+        element.remove()
+        return read
+      },
+      [width, height] as const,
+    )
+    return maps === meant
   }
   const read = {
     capsule: await same(page, 'Capsule', 'button'),
