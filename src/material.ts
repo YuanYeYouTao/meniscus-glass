@@ -311,6 +311,40 @@ export function tableRim(
 }
 
 /**
+ * A table rim's light near the middle of a capsule's top and bottom, finer than its rows (15°
+ * apart) can say it: levels added at the normal's angle from the vertical (`angles`, degrees) and
+ * the depth in (`depths`, device pixels at 3x), along the top (`rows[0]`) and the bottom
+ * (`rows[1]`), each a row per angle of a level per depth.
+ */
+export interface RimCrest {
+  angles: readonly number[]
+  depths: readonly number[]
+  rows: readonly [readonly (readonly number[])[], readonly (readonly number[])[]]
+}
+/**
+ * A crest's levels at an angle from the vertical (degrees) and a depth (device pixels at 3x), in
+ * its bottom half if `down`; and how much of the table's light they stand for there (0 to 1): all
+ * of it to 8° from the vertical, none past 12° (its last angle), none less than 0.24 device pixels
+ * in (a pixel mostly outside), all from 0.34, and none again past 3.5 (its last depth) from 3.
+ */
+export function crestRim(crest: RimCrest, angle: number, depth: number, down: boolean) {
+  const share = (x: number) => Math.min(1, Math.max(0, x)),
+    taken = share((12 - angle) / 4) * share((depth - 0.24) / 0.1) * share((3.5 - depth) / 0.5)
+  if (!taken) return { add: 0, taken }
+  // The cell of an axis a value lies in and how far across it, held at its ends.
+  const cell = (axis: readonly number[], x: number) => {
+    let low = 0
+    while (low < axis.length - 2 && axis[low + 1]! <= x) low++
+    return [low, share((x - axis[low]!) / (axis[low + 1]! - axis[low]!))] as const
+  }
+  const [i, u] = cell(crest.angles, angle),
+    [j, v] = cell(crest.depths, depth),
+    rows = crest.rows[down ? 1 : 0],
+    at = (k: number) => rows[k]![j]! + (rows[k]![j + 1]! - rows[k]![j]!) * v
+  return { add: at(i) + (at(i + 1) - at(i)) * u, taken }
+}
+
+/**
  * The rim:
  *   table: mixed and lifted by a table (above), its first entry held through a point ('dock', as
  *     the Dock's was measured) or one device pixel ('pixel', as the Mac's other glass was), the
@@ -343,6 +377,12 @@ export type Rim =
        * colour, its parts mixed toward black alike.
        */
       colour?: readonly [number, number, number]
+      /**
+       * Its light near the middle of the top and bottom (RimCrest), where it is drawn as it was
+       * read: on a capsule lying across, its corners continuous, on a screen of 3 device pixels
+       * to the point (lens.ts). Elsewhere the table's light stands.
+       */
+      crest?: Themed<RimCrest>
     }
   | {
       mode: 'add' | 'lift'

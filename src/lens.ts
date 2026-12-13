@@ -1,5 +1,6 @@
 import { mapValues } from './display.js'
 import {
+  crestRim,
   profile,
   radial,
   rimDrawn,
@@ -7,6 +8,7 @@ import {
   themed,
   type Material,
   type Rim,
+  type RimCrest,
   type RimTable,
 } from './material.js'
 import { cornerOf, outline, type Corner } from './outline.js'
@@ -203,7 +205,9 @@ export const writer =
  * covered by `coverage`: the map's blue and alpha at the point and at its mirror images in the
  * other quadrants ((1, 1), (−1, 1), (1, −1), (−1, −1)). All four share their depth; a table rim
  * their light too (its bottom half's own, RimTable.below, where the mirror faces down), while the
- * normal's angle written for an `add` or `lift` rim is each quadrant's own.
+ * normal's angle written for an `add` or `lift` rim is each quadrant's own. A table's `crest`
+ * (Rim.crest, where lens() draws it) stands for its light near the middle of the top and bottom,
+ * each half its own.
  */
 export function rimShade(
   rim: Rim | undefined,
@@ -213,29 +217,27 @@ export function rimShade(
   rx: number,
   ry: number,
   coverage: number,
+  crest?: RimCrest,
 ) {
   let blue = [mixRest, mixRest, mixRest, mixRest],
     alpha = [128, 128, 128, 128]
   if (table) {
+    const angle = Math.atan2(Math.abs(rx), Math.abs(ry))
     const shade = (down: boolean) => {
-      const lit = tableRim(
-        table,
-        Math.atan2(Math.abs(rx), Math.abs(ry)),
-        depth,
-        widths!.band,
-        widths!.tail,
-        down,
-      )
+      const lit = tableRim(table, angle, depth, widths!.band, widths!.tail, down)
+      // A crest's depths are device pixels at 3x, the one ratio it is drawn at.
+      const near = crest && crestRim(crest, (angle * 180) / Math.PI, depth * 3, down),
+        add = near ? lit.add + (near.add - lit.add) * near.taken : lit.add
       return [
         mixRest +
           lit.mix * coverage * (rim?.mode === 'table' && rim.glow !== undefined ? 1 - mixRest : 1),
-        Math.round(128 + lit.add * coverage),
+        Math.round(128 + add * coverage),
       ] as const
     }
     // The point's own half (ry > 0: its bottom) and its mirror's across the middle line; a
     // normal that lies level (a straight side) takes the top's rows in both, as fuse.ts does.
     const own = shade(ry > 0),
-      mirror = table.below ? shade(ry < 0) : own
+      mirror = table.below || crest ? shade(ry < 0) : own
     blue = [own[0], own[0], mirror[0], mirror[0]]
     alpha = [own[1], own[1], mirror[1], mirror[1]]
   } else if (rim && rim.mode !== 'table') {
@@ -295,7 +297,17 @@ export function lens(
     parted?.blue.reach(radius, half) ?? 0,
   )
   const table = rim?.mode === 'table' ? themed(rim.table, look) : undefined,
-    widths = rim?.mode === 'table' ? rimWidth(rim.width, width, height) : undefined
+    widths = rim?.mode === 'table' ? rimWidth(rim.width, width, height) : undefined,
+    // Drawn as it was read (Rim.crest): along a capsule lying across, its corners continuous, at 3x.
+    crest =
+      rim?.mode === 'table' &&
+      rim.crest &&
+      devicePixelRatio === 3 &&
+      corner === 'continuous' &&
+      width > height &&
+      2 * radius >= height
+        ? themed(rim.crest, look)
+        : undefined
   const rimReach = !rim
     ? 0
     : table
@@ -323,7 +335,7 @@ export function lens(
   // one piece); a bend toward the middle, the colours' too, also needs its short side.
   const laws = [bend?.profile, material.dispersion?.red, material.dispersion?.blue],
     sized = laws.some((law) => law?.law === 'middle' || law?.law === 'sized') ? `/${half}` : ''
-  const key = `${w}/${h}/${across}/${down}/${radius}/${corner}/${scale}/${space}/${look}/${!!rim}/${widths?.band}/${widths?.tail}${sized}/${materialKey(material)}`
+  const key = `${w}/${h}/${across}/${down}/${radius}/${corner}/${scale}/${space}/${look}/${!!rim}/${widths?.band}/${widths?.tail}/${!!crest}${sized}/${materialKey(material)}`
   const cached = lenses.get(key)
   if (cached) {
     // Most recently used last: the least recently used leaves first.
@@ -466,7 +478,7 @@ export function lens(
       const bent = shape ? shape.bend(deep, radius, half) : 0
       const right = image.width - i - 1,
         bottom = image.height - j - 1
-      const { blue, alpha } = rimShade(rim, table, widths, -distance, rx, ry, coverage)
+      const { blue, alpha } = rimShade(rim, table, widths, -distance, rx, ry, coverage, crest)
       // Each map's bend. Mirror its direction into the other quadrants, retaining each pixel's
       // own dither so the maps remain the same down to their individual bytes.
       for (const { image: target, span, extra } of maps) {
