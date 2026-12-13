@@ -23,7 +23,9 @@ import { carried, open } from './helpers.js'
  *      covered, more than 3 levels off the same glass's with no lines); or glass shown as the
  *      screen's ratio changes, or laid after, carries maps painted for another ratio;
  *   3. a circle is drawn otherwise than it was: an iOS glass circle's pixels differ from those of
- *      the same glass with round corners, or it is given a shape of its own;
+ *      the same glass with round corners, or it is given a shape of its own; glass whose corners
+ *      an animation changes (any of them, named in any keyframe) is drawn to iOS's outline before
+ *      it lands, or to an outline other than its corners' once it has;
  *   4. the Mac's capsule leaves its arc: it is given a shape, or is not hit just within the arc;
  *   5. a capsule made longer or shorter keeps the outline of the size it was;
  *   6. disposing leaves anything: the element's own style is not as it was, or a filter stays.
@@ -1007,6 +1009,54 @@ test('3. a pane already shown, grown again out of a round button, is round until
   })
   await expect.poll(shaped, { timeout: 5000 }).toBe(true)
   evidence.regrown = { midway, landed: await shaped() }
+})
+
+test('3. glass a host animates the corners of, one corner or in its first keyframe alone, is round until they land', async ({
+  page,
+}) => {
+  // Two 200 by 100 glasses of 20px corners, drawn to iOS's outline; then the host animates the
+  // first's top left corner alone to 40px, held there (fill: forwards), and the second's corners
+  // from 40px back to their own (its last keyframe naming none), tells each as it begins
+  // (reshapeGlass) and holds them halfway: each is drawn to the corners CSS animates (no
+  // `border-shape`). Let go, the first keeps the shape CSS gives corners unlike, the second lands
+  // in iOS's outline again.
+  await fixture(page)
+  const ids = ['corner', 'early']
+  await glassAt(page, 'corner', { x: 40, y: 60, width: 200, height: 100 }, { radius: '20px' })
+  await glassAt(page, 'early', { x: 40, y: 200, width: 200, height: 100 }, { radius: '20px' })
+  // Whether each is drawn to a path.
+  const shaped = () =>
+    page.evaluate(
+      (ids) =>
+        ids.map((id) =>
+          document.getElementById(id)!.style.getPropertyValue('border-shape').startsWith('path('),
+        ),
+      ids,
+    )
+  await expect.poll(shaped, { timeout: 5000 }).toEqual([true, true])
+  await page.evaluate(() => {
+    const { reshapeGlass } = (window as unknown as { meniscus: typeof import('../src/index.js') })
+      .meniscus
+    const animated: [string, Keyframe[]][] = [
+      ['corner', [{ borderTopLeftRadius: '20px' }, { borderTopLeftRadius: '40px' }]],
+      ['early', [{ borderRadius: '40px' }, {}]],
+    ]
+    for (const [id, keyframes] of animated) {
+      const element = document.getElementById(id)!,
+        animation = element.animate(keyframes, { duration: 1000, fill: 'forwards' })
+      animation.pause()
+      reshapeGlass(element)
+      animation.currentTime = 500
+    }
+  })
+  await expect.poll(shaped, { timeout: 5000 }).toEqual([false, false])
+  const midway = await shaped()
+  await page.evaluate((ids) => {
+    for (const id of ids)
+      for (const animation of document.getElementById(id)!.getAnimations()) animation.finish()
+  }, ids)
+  await expect.poll(shaped, { timeout: 5000 }).toEqual([false, true])
+  evidence.hostCorners = { midway, landed: await shaped() }
 })
 
 test('4. the Mac’s capsule keeps its arc', async ({ page }) => {
