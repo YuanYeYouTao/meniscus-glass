@@ -2,7 +2,7 @@ import { chromium, expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import type { Material } from '../src/material.js'
 import { cornerOf, outline, reach } from '../src/outline.js'
-import { open } from './helpers.js'
+import { carried, open } from './helpers.js'
 
 /*
  * iOS's glass capsule turns its corners continuously (outline.ts; measured against iOS 27.2 at 3x:
@@ -28,7 +28,8 @@ import { open } from './helpers.js'
  *   6. disposing leaves anything: the element's own style is not as it was, or a filter stays.
  *   8. a large button's outermost row inside, along its top or its bottom, is lit fully (as its
  *      middle) more than a point further or less far than iOS's, or the ridge of its first rows
- *      lies more than a device pixel from iOS's.
+ *      lies more than a device pixel from iOS's; or that light is drawn on other than a capsule
+ *      button's glass at 3x (a bar's, a round button's, any at another ratio), or not on it.
  * Every reading is written as the test's output.
  */
 const evidence: Record<string, unknown> = {}
@@ -1577,4 +1578,31 @@ test('8. a large button is lit along its top and bottom as far as iOS’s, its n
       )
     }
   }
+})
+
+test('8. that light is a capsule button’s own, at 3x', async ({ page, browser }) => {
+  // Its glass is its role's but for that light: a capsule button's maps are not the role's
+  // glass's at its size; a bar's and a round button's are, and a capsule button's on a screen of
+  // another ratio.
+  await fixture(page)
+  const same = async (page: Page, name: string, role: 'button' | 'group') => {
+    const { shown, meant } = await carried(page.getByRole(role, { name }), 'ios.app.button')
+    return shown.filter === meant.filter
+  }
+  const read = {
+    capsule: await same(page, 'Capsule', 'button'),
+    round: await same(page, 'Add', 'button'),
+    bar: await same(page, 'Navigation', 'group'),
+    other: false,
+  }
+  const context = await browser.newContext({ deviceScaleFactor: 2.75 }),
+    other = await context.newPage()
+  try {
+    await open(other, 'buttons', { platform: 'ios' })
+    read.other = await same(other, 'Capsule', 'button')
+  } finally {
+    await context.close()
+  }
+  evidence.litOwn = read
+  expect(read).toEqual({ capsule: false, round: true, bar: true, other: true })
 })
