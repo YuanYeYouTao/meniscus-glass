@@ -14,6 +14,7 @@ export {
   type Points,
   type Profile,
   type Rim,
+  type RimCrest,
   type RimTable,
   type Themed,
   type Tone,
