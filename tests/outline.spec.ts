@@ -26,6 +26,9 @@ import { open } from './helpers.js'
  *   4. the Mac's capsule leaves its arc: it is given a shape, or is not hit just within the arc;
  *   5. a capsule made longer or shorter keeps the outline of the size it was;
  *   6. disposing leaves anything: the element's own style is not as it was, or a filter stays.
+ *   8. a large button's outermost row inside, along its top or its bottom, is lit fully (as its
+ *      middle) more than a point further or less far than iOS's, or the ridge of its first rows
+ *      lies more than a device pixel from iOS's.
  * Every reading is written as the test's output.
  */
 const evidence: Record<string, unknown> = {}
@@ -1496,4 +1499,82 @@ test('7. with the host’s seal on, glass filled with a tone that leaves it part
   }
   evidence.sealedTone = spread
   expect(spread).toEqual({ pane: 0, capsule: 0 })
+})
+
+/*
+ * Along a glass's top (its first seven rows inside, outermost first, its middle the middle
+ * column): `full`, how many device pixels about its middle its first row is at least as light as
+ * there; `ridge`, for each of the first three rows, how far each way from its middle the lightest
+ * of the seven (the outermost of equals) still lies within it.
+ */
+function lit(rows: number[][]) {
+  const width = rows[0]!.length,
+    middle = (width - 1) >> 1,
+    around = (inside: (i: number) => boolean) => {
+      let left = middle,
+        right = middle
+      if (!inside(middle)) return 0
+      while (left > 0 && inside(left - 1)) left--
+      while (right < width - 1 && inside(right + 1)) right++
+      return right - left + 1
+    },
+    lightest = rows[0]!.map((_, i) => {
+      let row = 0
+      for (let j = 1; j < 7; j++) if (rows[j]![i]! > rows[row]![i]!) row = j
+      return row
+    })
+  return {
+    full: around((i) => rows[0]![i]! >= rows[0]![middle]!),
+    ridge: [1, 2, 3].map((within) => around((i) => lightest[i]! < within) / 2),
+  }
+}
+
+test('8. a large button is lit along its top and bottom as far as iOS’s, its next rows after it', async ({
+  page,
+}) => {
+  // iOS 27.2's large glass button (91 by 50⅓pt) at 3x over grey 128, read off the native A/B
+  // (scripts/native-ab, button.glass.large): its first row full over 43 device pixels along its top
+  // and 44 along its bottom, in either appearance; the ridge 26.5, 60.5 and 71.5 pixels each way
+  // in the light, 28.5, 61.5 and 71.5 in the dark, top and bottom alike.
+  const ios = {
+    light: { full: [43, 44], ridge: [26.5, 60.5, 71.5] },
+    dark: { full: [43, 44], ridge: [28.5, 61.5, 71.5] },
+  }
+  const read: Record<string, unknown> = {}
+  evidence.lit = read
+  for (const theme of ['light', 'dark'] as const) {
+    await fixture(page, theme)
+    const button = page.getByRole('button', { name: 'Capsule' })
+    await expect(button).toHaveAttribute('data-refracting', 'true', { timeout: 5000 })
+    await button.evaluate((element) =>
+      Object.assign(element.style, {
+        position: 'fixed',
+        left: '40px',
+        top: '60px',
+        width: '91px',
+        minWidth: '0',
+        height: '50px',
+        minHeight: '50px',
+        margin: '0',
+        zIndex: '1001',
+      }),
+    )
+    await expect(button).toHaveCSS('border-shape', / 50 /)
+    const rows = await settled(page, { x: 40, y: 60, width: 91, height: 50 }),
+      top = lit(rows.slice(0, 7)),
+      bottom = lit(rows.slice(-7).reverse())
+    read[theme] = { top, bottom }
+  }
+  for (const theme of ['light', 'dark'] as const) {
+    const { top, bottom } = read[theme] as Record<'top' | 'bottom', ReturnType<typeof lit>>
+    for (const [k, edge] of [top, bottom].entries()) {
+      expect(Math.abs(edge.full - ios[theme].full[k]!), `${theme} full`).toBeLessThanOrEqual(3)
+      edge.ridge.forEach((half, j) =>
+        expect(
+          Math.abs(half - ios[theme].ridge[j]!),
+          `${theme} ridge ${j + 1}`,
+        ).toBeLessThanOrEqual(1),
+      )
+    }
+  }
 })
